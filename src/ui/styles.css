@@ -220,6 +220,17 @@ input:focus-visible {
   50% { opacity: 0.78; filter: saturate(1.35) brightness(1.06); }
 }
 
+@keyframes hk-chain-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(214, 69, 69, 0.32), 0 0 12px rgba(51, 102, 153, 0.44);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(214, 69, 69, 0.14), 0 0 20px rgba(51, 102, 153, 0.62);
+    transform: scale(1.04);
+  }
+}
+
 @keyframes hk-banner-in {
   0% { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
   15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -275,9 +286,9 @@ input:focus-visible {
   border-radius: var(--radius-xl);
   padding: clamp(20px, 2.2vw, 30px);
   background:
-    radial-gradient(ellipse at 12% 0%, rgba(255, 244, 246, 0.72), transparent 52%),
-    radial-gradient(ellipse at 92% 100%, rgba(232, 243, 248, 0.65), transparent 48%),
-    var(--glass-strong);
+    radial-gradient(ellipse at 12% 0%, rgba(255, 244, 246, 0.78), transparent 52%),
+    radial-gradient(ellipse at 92% 100%, rgba(232, 243, 248, 0.72), transparent 48%),
+    linear-gradient(180deg, rgba(252, 250, 246, 0.94), rgba(248, 245, 240, 0.92));
   backdrop-filter: blur(24px) saturate(1.32);
   -webkit-backdrop-filter: blur(24px) saturate(1.32);
   border: 1px solid var(--border-light);
@@ -915,6 +926,20 @@ input:focus-visible {
   background: linear-gradient(90deg, #74b0e0, #2e679c);
 }
 
+.hk-iai-row.is-chain-ready .hk-iai-label {
+  color: var(--vermilion);
+  font-weight: 700;
+}
+
+.hk-iai-orb.is-chain-ready {
+  border-color: rgba(214, 69, 69, 0.72);
+  animation: hk-chain-pulse 0.85s ease-in-out infinite;
+}
+
+.hk-iai-orb.is-chain-ready .hk-iai-orb-fill {
+  background: linear-gradient(90deg, #d64545 0%, #3b6ea8 100%);
+}
+
 .hk-intent-row {
   display: flex;
   flex-direction: column;
@@ -1416,7 +1441,7 @@ input:focus-visible {
   left: 0;
   right: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   text-align: center;
   font-size: 0.78em;
   font-weight: 600;
@@ -1443,14 +1468,14 @@ input:focus-visible {
 
 .hk-map-node-btn {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.92);
   border: 2px solid rgba(30, 41, 59, 0.18);
@@ -1460,9 +1485,9 @@ input:focus-visible {
 }
 
 .hk-map-node.is-boss .hk-map-node-btn {
-  width: 66px;
-  height: 66px;
-  font-size: 26px;
+  width: 60px;
+  height: 60px;
+  font-size: 24px;
 }
 
 .hk-map-node.is-reachable .hk-map-node-btn {
@@ -1895,6 +1920,18 @@ input:focus-visible {
   background: linear-gradient(90deg, #4db393, #2c7a62);
 }
 
+.hk-stele-preview {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(44, 122, 98, 0.08);
+  border: 1px solid rgba(44, 122, 98, 0.18);
+  color: var(--jade);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Codex / Bestiary ---------- */
 
 .hk-tabs {
@@ -2001,6 +2038,10 @@ input:focus-visible {
   border-radius: var(--radius-pill);
   background: rgba(30, 41, 59, 0.06);
   border: 1px solid rgba(30, 41, 59, 0.08);
+}
+
+.hk-segmented.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .hk-seg-btn {
@@ -2567,6 +2608,22 @@ input:focus-visible {
   border-color: rgba(51, 102, 153, 0.68);
 }
 
+.hk-touch-btn-iai.is-chain-ready {
+  background: linear-gradient(150deg, rgba(255, 244, 242, 0.88) 0%, rgba(226, 239, 252, 0.82) 100%);
+  border-color: rgba(214, 69, 69, 0.72);
+  opacity: 1;
+  filter: none;
+  animation: hk-chain-pulse 0.85s ease-in-out infinite;
+}
+
+.hk-touch-btn-iai.is-chain-ready .hk-touch-btn-label {
+  color: var(--vermilion);
+}
+
+.hk-touch-btn-iai.is-chain-ready .hk-touch-ring-progress {
+  stroke: var(--vermilion);
+}
+
 .hk-touch-btn-iai .hk-touch-btn-label {
   font-size: 16px;
   color: var(--indigo);
@@ -2819,6 +2876,14 @@ body.hk-touch-active .hk-hud.is-dojo-mode .hk-boss-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hk-summary-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hk-map-canvas-wrap {
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x pan-y;
+  }
+  .hk-map-canvas-inner {
+    min-width: 740px;
+  }
 }
 
 @media (max-width: 859px) {
@@ -3102,7 +3167,7 @@ body.hk-touch-active .hk-hud.is-dojo-mode .hk-boss-bar {
   }
 
   .hk-map-canvas-inner {
-    min-width: 580px;
+    min-width: 740px;
     min-height: 290px;
   }
 

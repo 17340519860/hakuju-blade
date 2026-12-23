@@ -215,7 +215,7 @@ export function getPlayerDamageStats(state, opts = {}) {
   if (opts.isHeavy) {
     const rockLv = getPerkLevel(state, 'rock_breaker');
     if (rockLv > 0) dmgMult *= 1 + [0, 0.24, 0.40, 0.60][rockLv];
-    if (getResonanceTier(state, 'heavy') >= 2) dmgMult *= 1.20;
+    if (getResonanceTier(state, 'heavy') >= 2) dmgMult *= 1.22;
     if (hasRelic(state, 'crimson_lacquer')) dmgMult *= 1.22;
   }
 
@@ -278,7 +278,7 @@ export function getPlayerDamageStats(state, opts = {}) {
   if (opts.isHeavy && rockLv > 0) {
     postureMult *= 1 + [0, 0.25, 0.45, 0.70][rockLv];
   }
-  if (getResonanceTier(state, 'thunder') >= 2) postureMult *= 1.25;
+  if (getResonanceTier(state, 'thunder') >= 2) postureMult *= 1.28;
   if (hasRelic(state, 'iron_tsuba')) postureMult *= 1.24;
   if (stillWaterReady && stillWaterLv >= 3) postureMult *= 1.35;
 
@@ -293,7 +293,7 @@ export function getPlayerDamageStats(state, opts = {}) {
 
 export function getInkDamageMult(state) {
   let mult = 1.0;
-  if (getResonanceTier(state, 'ink') >= 2) mult *= 1.18;
+  if (getResonanceTier(state, 'ink') >= 2) mult *= 1.22;
   if (hasRelic(state, 'inkstone')) mult *= 1.28;
   return mult;
 }
@@ -432,6 +432,7 @@ export function spawnInkTalisman(state, x, y, angle, damage, opts = {}) {
     reflected: false,
     homing: true,
     slowEnemy: Boolean(opts.slowEnemy),
+    slowDur: opts.slowDur || 0,
     staggerEnemy: Boolean(opts.staggerEnemy),
     pierce: opts.pierce || 0,
     blastRadius: opts.explodeAtEnd ? Math.round(78 * rangeMult) : 0,
@@ -446,7 +447,7 @@ export function spawnInkTalisman(state, x, y, angle, damage, opts = {}) {
 
 function triggerCrimsonMarkDetonation(state, target, markLv) {
   const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
-  const res2Mult = getResonanceTier(state, 'crimson') >= 2 ? 1.25 : 1.0;
+  const res2Mult = getResonanceTier(state, 'crimson') >= 2 ? 1.22 : 1.0;
   const ratio = [0, 0.85, 1.25, 1.50][markLv] || 0.85;
   const burstDmg = Math.round(dmgStats.baseDamage * ratio * res2Mult);
 
@@ -525,7 +526,7 @@ export function applyPostureDamage(state, target, amount, source = 'slash') {
   if ((target.postureBrokenTimer || 0) > 0) return false;
 
   target.posture = clamp((target.posture || 0) + amount, 0, target.maxPosture);
-  target.postureRegenDelay = 2.6;
+  target.postureRegenDelay = 3.2;
 
   if (target.posture >= target.maxPosture) {
     target.posture = target.maxPosture;
@@ -593,7 +594,8 @@ export function triggerWallSlam(state, enemy, impactSpeed, normalAngle) {
   const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
   const baseRatio = wallLv > 0 ? [0, 0.65, 1.05, 1.50][wallLv] : 0.25;
   const dmg = Math.round(dmgStats.baseDamage * baseRatio * (heavyRes3 ? 2.0 : 1.0));
-  const stun = wallLv >= 3 ? 1.1 : (wallLv >= 2 ? 0.7 : (heavyRes3 ? 0.45 : 0.22));
+  let stun = wallLv >= 3 ? 1.1 : (wallLv >= 2 ? 0.7 : 0.22);
+  if (heavyRes3) stun = Math.max(stun, 1.1);
 
   enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, stun);
   enemy.sx = 0.72;
@@ -751,9 +753,12 @@ export function triggerParrySuccess(state, attacker) {
   state.parryCount = (state.parryCount || 0) + 1;
   state.onParry?.(attacker);
 
+  player.riposteWindow = 0.55;
+  player.riposteTarget = attacker;
+
   const weapon = getWeaponForPlayer(player);
   if (weapon.stats.chargeIai) {
-    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1);
+    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1.5);
   }
 
   // Refund partial Iai charge / cooldown
@@ -789,7 +794,7 @@ export function triggerParrySuccess(state, attacker) {
 
   // Boss multi-hit parry chain support (e.g., Kyogetsu 3-beat flurry / Fujiwara 2-beat)
   let postureDmg = attacker.isBoss ? Math.round(attacker.maxPosture * 0.48) : (attacker.maxPosture || 60);
-  if (getResonanceTier(state, 'thunder') >= 2) postureDmg *= 1.25;
+  if (getResonanceTier(state, 'thunder') >= 2) postureDmg *= 1.28;
   if (hasRelic(state, 'iron_tsuba')) postureDmg *= 1.24;
 
   // Thunder Parry perk: daylight lightning strike on target
@@ -812,12 +817,25 @@ export function triggerParrySuccess(state, attacker) {
     }
   }
 
-  // Thunder Resonance 3: extra chain lightning bolt
+  // Thunder Resonance 3: 2 chain lightning strikes + melee Iai charge refund (1.5s CD)
   if (getResonanceTier(state, 'thunder') >= 3) {
     const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
     const extraDmg = Math.round(dmgStats.baseDamage * 0.95);
-    state.vfx?.spawnLightning?.(attacker.x, attacker.y - 260, attacker.x, attacker.y, '#3b6ea8');
+    state.vfx?.spawnLightning?.(attacker.x - 18, attacker.y - 260, attacker.x, attacker.y, '#3b6ea8');
+    state.vfx?.spawnLightning?.(attacker.x + 22, attacker.y - 245, attacker.x, attacker.y, '#62c4f5');
+    damageEnemy(state, attacker, extraDmg, {
+      ignoreArmor: true,
+      isProc: true,
+      hitstop: 0,
+      postureFlat: 18
+    });
     triggerThunderChain(state, attacker, extraDmg, 2, 18);
+    if ((player.thunderRefundCd || 0) <= 0) {
+      player.iaiCharges = Math.min(player.iaiMaxCharges, (player.iaiCharges || 0) + 1);
+      if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
+      player.thunderRefundCd = 1.5;
+      state.vfx?.spawnFloatingText?.(player.x, player.y - 54, '雷返居合!', '#3b6ea8', 1.15);
+    }
   }
 
   // Push attacker slightly back unless in multi-beat parry chain
@@ -856,6 +874,12 @@ export function triggerPerfectDodge(state, attacker = null) {
   if (!player) return;
   if ((player.perfectDodgeCd || 0) > 0) return;
   player.perfectDodgeCd = 0.55;
+  player.perfectDodgeBuffTimer = 1.2;
+
+  const weapon = getWeaponForPlayer(player);
+  if (weapon.stats.chargeIai) {
+    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1.0);
+  }
 
   const lotusLv = getPerkLevel(state, 'lotus_evade');
   const slowDur = lotusLv >= 3 ? 0.85 : 0.52;
@@ -923,44 +947,55 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
 
   let dmg = rawDmg;
   let crit = Boolean(opts.forceCrit);
-
-  if (!opts.isProc) {
-    if (!crit && Math.random() < dmgStats.critChance) crit = true;
-    if (crit) dmg *= dmgStats.critMult;
-  }
-
-  // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 2.0x on heavy!)
-  const heavyRes3 = getResonanceTier(state, 'heavy') >= 3;
-  if ((enemy.postureBrokenTimer || 0) > 0) {
-    dmg *= (opts.isHeavy && heavyRes3) ? 2.0 : 1.65;
-    crit = true;
-  }
-
-  // Crimson Mark vulnerability (Lv.3)
-  if ((enemy.vulnerableTimer || 0) > 0) {
-    dmg *= 1.20;
-  }
-
-  // Execute Rift bonus against bosses
-  const execLv = getPerkLevel(state, 'execute_rift');
-  if (execLv > 0 && enemy.isBoss) {
-    dmg *= execLv >= 2 ? 1.25 : 1.15;
-  }
-
-  // Rock Breaker Lv.3 bonus against armored / shielded / samurai
+  const crimsonRes2 = getResonanceTier(state, 'crimson') >= 2;
   const rockLv = getPerkLevel(state, 'rock_breaker');
-  if (rockLv >= 3 && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron' || enemy.type === 'samurai')) {
-    dmg *= 1.28;
-  }
+  const execLv = getPerkLevel(state, 'execute_rift');
 
-  // Armored elite affix damage reduction (unless ignored)
-  if (!opts.ignoreArmor && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron') && !opts.isHeavy) {
-    dmg *= 0.78;
-  }
+  if (opts.isExecution && typeof opts.exactDamage === 'number') {
+    dmg = opts.exactDamage;
+    crit = true;
+  } else {
+    if (!opts.isProc) {
+      if (!crit && Math.random() < dmgStats.critChance) crit = true;
+      if (crit) dmg *= dmgStats.critMult;
+    }
 
-  // Frontal samurai shield reduction (computed in slash or passed via opts)
-  if (opts.frontalBlock) {
-    dmg *= rockLv >= 3 ? 0.75 : 0.55;
+    // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 2.0x on heavy!)
+    const heavyRes3 = getResonanceTier(state, 'heavy') >= 3;
+    if ((enemy.postureBrokenTimer || 0) > 0) {
+      dmg *= (opts.isHeavy && heavyRes3) ? 2.0 : 1.65;
+      crit = true;
+    }
+
+    // Crimson Resonance 2: +22% damage against targets with crimsonMarks > 0
+    if (crimsonRes2 && (enemy.crimsonMarks || 0) > 0 && !opts.isCrimsonBurst) {
+      dmg *= 1.22;
+    }
+
+    // Crimson Mark vulnerability (Lv.3)
+    if ((enemy.vulnerableTimer || 0) > 0) {
+      dmg *= 1.20;
+    }
+
+    // Execute Rift bonus against bosses
+    if (execLv > 0 && enemy.isBoss) {
+      dmg *= execLv >= 2 ? 1.25 : 1.15;
+    }
+
+    // Rock Breaker Lv.3 bonus against armored / shielded / samurai
+    if (rockLv >= 3 && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron' || enemy.type === 'samurai')) {
+      dmg *= 1.28;
+    }
+
+    // Armored elite affix damage reduction (unless ignored)
+    if (!opts.ignoreArmor && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron') && !opts.isHeavy) {
+      dmg *= 0.78;
+    }
+
+    // Frontal samurai shield reduction (computed in slash or passed via opts)
+    if (opts.frontalBlock && !opts.ignoreFrontalBlock) {
+      dmg *= rockLv >= 3 ? 0.75 : 0.55;
+    }
   }
 
   const dealt = Math.max(1, Math.round(dmg));
@@ -992,6 +1027,23 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
   enemy.hitFlash = 0.13;
   enemy.sx = opts.isHeavy ? 1.24 : 1.15;
   enemy.sy = opts.isHeavy ? 0.80 : 0.88;
+
+  // Kick fuse-lit bomber away into crowd instead of blowing up in player's face
+  let kickedThisHit = false;
+  if (
+    enemy.type === 'bomber' &&
+    enemy.state === 'fuse_windup' &&
+    (opts.isHeavy || opts.isChargedHeavy || opts.isDashThrust)
+  ) {
+    kickedThisHit = true;
+    enemy.state = 'kicked';
+    enemy.stateTimer = 0.34;
+    enemy.vx = Math.cos(hitAngle) * 960;
+    enemy.vy = Math.sin(hitAngle) * 960;
+    enemy.kickedByPlayer = true;
+    enemy.hp = Math.max(1, enemy.hp);
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 36, '踢飞!', '#e8a934', 1.18);
+  }
 
   // Through-slash & clip() split fracture feedback
   if (!opts.isProc || opts.isDelayedCut || opts.isCrimsonBurst) {
@@ -1029,7 +1081,7 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
   state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 18, numLabel, numColor, crit ? 1.24 : 1.0);
 
   // Knockback impulse (with Wall Slam scaling)
-  if ((opts.knockback || 0) > 0 && !enemy.isBoss) {
+  if (!kickedThisHit && (opts.knockback || 0) > 0 && !enemy.isBoss) {
     const wallLv = getPerkLevel(state, 'wall_slam');
     const windLv = getPerkLevel(state, 'wind_pressure');
     let kb = opts.knockback;
@@ -1078,27 +1130,32 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
     }
   }
 
-  // Execute Rift instant kill check (non-bosses)
-  if (execLv > 0 && !enemy.isBoss && enemy.hp > 0 && (!opts.isProc || opts.isDelayedCut)) {
-    const baseThresh = [0, 0.16, 0.22, 0.28][execLv];
-    const effThresh = enemy.eliteAffix ? (execLv >= 2 ? baseThresh * 0.5 : 0) : baseThresh;
-    if (effThresh > 0 && enemy.hp / enemy.maxHp <= effThresh) {
-      enemy.hp = 0;
-      state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '处决!', '#dc2626', 1.32);
-      if (execLv >= 3) {
-        const others = getAllTargets(state);
-        for (let i = 0; i < others.length; i++) {
-          const o = others[i];
-          if (o === enemy || o.dead) continue;
-          if (dist(enemy.x, enemy.y, o.x, o.y) <= 135) {
-            damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.9), {
-              isProc: true,
-              ignoreArmor: true,
-              hitstop: 0
-            });
+  // Execute Rift & Crimson Res2 instant kill check (non-bosses)
+  if (!enemy.isBoss && !enemy.isDummy && enemy.hp > 0 && (!opts.isProc || opts.isDelayedCut) && !opts.isExecution && !kickedThisHit) {
+    if (execLv > 0) {
+      const baseThresh = [0, 0.16, 0.22, 0.28][execLv] + (crimsonRes2 ? 0.05 : 0);
+      const effThresh = enemy.eliteAffix ? (execLv >= 2 ? baseThresh * 0.5 : 0) : baseThresh;
+      if (effThresh > 0 && enemy.hp / enemy.maxHp <= effThresh) {
+        enemy.hp = 0;
+        state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '处决!', '#dc2626', 1.32);
+        if (execLv >= 3) {
+          const others = getAllTargets(state);
+          for (let i = 0; i < others.length; i++) {
+            const o = others[i];
+            if (o === enemy || o.dead) continue;
+            if (dist(enemy.x, enemy.y, o.x, o.y) <= 135) {
+              damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.9), {
+                isProc: true,
+                ignoreArmor: true,
+                hitstop: 0
+              });
+            }
           }
         }
       }
+    } else if (crimsonRes2 && !enemy.eliteAffix && enemy.hp / enemy.maxHp <= 0.08) {
+      enemy.hp = 0;
+      state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '绯斩!', '#c94c7a', 1.24);
     }
   }
 
@@ -1125,15 +1182,24 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
       healPlayer(state, amt, dewLv >= 3);
     }
 
-    // Crimson Resonance 3: killing a marked enemy bursts crimson blossom + heals player
-    if (getResonanceTier(state, 'crimson') >= 3 && ((enemy.crimsonMarks || 0) > 0 || enemy.wasRecentlyMarked)) {
-      state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 128, '#c94c7a', 5.2);
-      healPlayer(state, 5, false);
+    // Crimson Resonance 3: killing a marked/bleeding enemy bursts 115px crimson lotus + infects + heals 3 HP (0.6s CD, max 8/room)
+    if (
+      getResonanceTier(state, 'crimson') >= 3 &&
+      ((enemy.crimsonMarks || 0) > 0 || enemy.wasRecentlyMarked || (enemy.bleedTimer || 0) > 0)
+    ) {
+      state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 115, '#c94c7a', 5.2);
+      if (player && (player.crimsonRes3Cd || 0) <= 0 && (player.crimsonRes3KillsThisRoom || 0) < 8) {
+        healPlayer(state, 3, false);
+        player.crimsonRes3Cd = 0.6;
+        player.crimsonRes3KillsThisRoom = (player.crimsonRes3KillsThisRoom || 0) + 1;
+      }
       const others = getAllTargets(state);
       for (let i = 0; i < others.length; i++) {
         const o = others[i];
         if (o === enemy || o.dead) continue;
-        if (dist(enemy.x, enemy.y, o.x, o.y) <= 128) {
+        if (dist(enemy.x, enemy.y, o.x, o.y) <= 115) {
+          o.crimsonMarks = (o.crimsonMarks || 0) + 1;
+          o.wasRecentlyMarked = true;
           damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.85), {
             isProc: true,
             ignoreArmor: true,
@@ -1303,7 +1369,13 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
 
     // Samurai frontal shield reduction for light slashes
     let frontalBlock = false;
-    if (t.type === 'samurai' && !isHeavy && (t.postureBrokenTimer || 0) <= 0 && !opts.isProc) {
+    if (
+      t.type === 'samurai' &&
+      !isHeavy &&
+      !opts.ignoreFrontalBlock &&
+      (t.postureBrokenTimer || 0) <= 0 &&
+      !opts.isProc
+    ) {
       const fAngle = (t.facing || 1) >= 0 ? 0 : Math.PI;
       const toAttacker = angleTo(t.x, t.y, ox, oy);
       if (Math.abs(angleDiff(fAngle, toAttacker)) < 1.05) {
@@ -1313,15 +1385,38 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
 
     const res = damageEnemy(state, t, rawDmg, {
       isHeavy,
+      isChargedHeavy: Boolean(opts.isChargedHeavy),
+      isDashThrust: Boolean(opts.isDashThrust),
+      ignoreArmor: Boolean(opts.ignoreArmor),
+      ignoreFrontalBlock: Boolean(opts.ignoreFrontalBlock),
+      forceCrit: Boolean(opts.forceCrit),
       angle: slashDiagAngle,
       knockback: opts.knockback ?? (isHeavy ? 260 : 120),
       isSlash: !opts.isProc,
       isProc: Boolean(opts.isProc),
       applyMark: Boolean(opts.applyMark),
       frontalBlock,
+      postureMult: opts.postureMult ?? 1.0,
+      postureFlat: opts.postureFlat ?? 0,
       hitstop: opts.hitstop ?? 0,
       multiHitIndex
     });
+    if (
+      opts.interruptEnemy &&
+      !t.isBoss &&
+      !t.dead &&
+      t.state !== 'kicked' &&
+      (t.postureBrokenTimer || 0) <= 0
+    ) {
+      t.parryable = false;
+      t.parryWindowActive = false;
+      t.parryRingProgress = 0;
+      t.stunnedTimer = Math.max(t.stunnedTimer || 0, 0.35);
+      if (t.state === 'windup' || t.state === 'attack' || t.state === 'charge') {
+        t.state = 'recover';
+        t.stateTimer = 0.35;
+      }
+    }
     multiHitIndex += 1;
     hitTargets.push({ target: t, res });
   }
@@ -1342,10 +1437,14 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
   return hitTargets;
 }
 
-export function performPlayerSlash(state, isHeavyOverride = false) {
+export function performPlayerSlash(state, isHeavyOverride = false, slashOpts = {}) {
   ensureCombatArrays(state);
   const player = state && state.player;
   if (!player || player.dead) return { hitCount: 0, parried: false, deflected: 0 };
+
+  const isChargedHeavy = Boolean(slashOpts.isChargedHeavy);
+  const isEdgePress = slashOpts.isEdgePress !== undefined ? Boolean(slashOpts.isEdgePress) : true;
+  player.parryActiveTimer = isEdgePress ? (COMBAT_PHYSICS.PLAYER_PARRY_FRAMES_SEC ?? 0.12) : 0;
 
   const weapon = getWeaponForPlayer(player);
   const ws = weapon.stats;
@@ -1358,7 +1457,7 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
   }
 
   const step = player.comboStep % comboCount;
-  const isHeavy = Boolean(isHeavyOverride || step === heavyIdx);
+  const isHeavy = Boolean(isHeavyOverride || isChargedHeavy || step === heavyIdx);
   const dir = player.comboSide >= 0 ? 1 : -1;
   const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
 
@@ -1372,6 +1471,7 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
   const windPressLv = getPerkLevel(state, 'wind_pressure');
   const swallowLv = getPerkLevel(state, 'swallow_combo');
   const mindsEyeLv = getPerkLevel(state, 'minds_eye');
+  const windRes2Active = getResonanceTier(state, 'wind') >= 2;
   let cd = ws.attackCooldown || 0.24;
   if (windPressLv > 0) cd *= 1 - [0, 0.08, 0.14, 0.20][windPressLv];
   if (swallowLv > 0 && (state.swallowStacks || 0) > 0) {
@@ -1379,15 +1479,25 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
     cd /= 1 + state.swallowStacks * perStack;
   }
   if (mindsEyeLv >= 2 && (player.mindsEyeTimer || 0) > 0) cd /= 1.15;
-  if (getResonanceTier(state, 'wind') >= 2) cd /= 1.10;
+  if (windRes2Active) cd /= 1.10;
   player.attackCd = Math.max(0.095, cd);
 
-  // Step-in lunge impulse (260-420 px/s range scaled by weapon lungeMult & Wind Res2)
-  const windRes2 = getResonanceTier(state, 'wind') >= 2 ? 1.18 : 1.0;
+  // Vector-coupled lunge impulse (scales by live movement vector vs aimAngle)
+  const windRes2 = windRes2Active ? 1.18 : 1.0;
   const baseLunge = isHeavy ? COMBAT_PHYSICS.LUNGE_SPEED_HEAVY : COMBAT_PHYSICS.LUNGE_SPEED_LIGHT;
-  const lungeSpeed = clamp(baseLunge * (ws.lungeMult || 1.0) * windRes2, 240, 480);
-  player.lungeVx = Math.cos(aimAngle) * lungeSpeed;
-  player.lungeVy = Math.sin(aimAngle) * lungeSpeed;
+  const rawLunge = clamp(baseLunge * (ws.lungeMult || 1.0) * windRes2, 240, 480);
+  const mx = player.moveInputX || 0;
+  const my = player.moveInputY || 0;
+  const mLen = Math.hypot(mx, my);
+  let lungeScale = 0.55;
+  if (mLen >= 0.1) {
+    const dot = (mx / mLen) * Math.cos(aimAngle) + (my / mLen) * Math.sin(aimAngle);
+    if (dot >= 0.20) lungeScale = 1.0;
+    else if (dot > -0.25) lungeScale = 0.42;
+    else lungeScale = -0.18;
+  }
+  player.lungeVx = Math.cos(aimAngle) * rawLunge * lungeScale;
+  player.lungeVy = Math.sin(aimAngle) * rawLunge * lungeScale;
 
   const slashDur = isHeavy ? COMBAT_PHYSICS.SLASH_DUR_HEAVY : COMBAT_PHYSICS.SLASH_DUR_LIGHT;
   player.activeSlashAngle = aimAngle;
@@ -1400,6 +1510,8 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
   const rockLv = getPerkLevel(state, 'rock_breaker');
   const musouLv = getPerkLevel(state, 'musou_momentum');
   let radius = (ws.slashRadius || 118) * (isHeavy ? 1.08 : 1.0);
+  if (windRes2Active) radius *= 1.18;
+  if (isChargedHeavy) radius *= 1.18;
   if (windPressLv > 0) radius *= 1 + [0, 0.14, 0.22, 0.30][windPressLv];
   if (isHeavy && rockLv >= 2) radius *= 1.10;
   if (musouLv >= 3 && (state.combo || 0) >= 20) radius *= 1.12;
@@ -1417,10 +1529,20 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
     radius,
     heavy: isHeavy,
     halfSpan,
-    fillStyle: isHeavy ? pal.slashFillHeavy : pal.slashFillLight,
-    edgeStroke: isHeavy ? pal.slashEdgeHeavy : pal.slashEdgeLight,
+    fillStyle: isChargedHeavy ? 'rgba(255, 224, 150, 0.94)' : (isHeavy ? pal.slashFillHeavy : pal.slashFillLight),
+    edgeStroke: isChargedHeavy ? '#d9532f' : (isHeavy ? pal.slashEdgeHeavy : pal.slashEdgeLight),
     dur: slashDur
   });
+  if (isChargedHeavy) {
+    state.vfx?.spawnShockwave?.(player.x, player.y, 58, '#e8a934', 3.4);
+    state.vfx?.spawnFloatingText?.(
+      player.x + Math.cos(aimAngle) * 42,
+      player.y + Math.sin(aimAngle) * 42 - 34,
+      '破甲斩!',
+      '#d9532f',
+      1.24
+    );
+  }
   state.vfx?.applyWindImpulse?.(
     player.x,
     player.y,
@@ -1480,8 +1602,11 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
         }
         if (getResonanceTier(state, 'thunder') >= 3 && nearest) {
           const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
-          state.vfx?.spawnLightning?.(nearest.x, nearest.y - 240, nearest.x, nearest.y, '#2f9ed6');
-          damageEnemy(state, nearest, Math.round(dmgStats.baseDamage * 0.9), { isProc: true, ignoreArmor: true, hitstop: 0 });
+          const boltDmg = Math.round(dmgStats.baseDamage * 0.95);
+          state.vfx?.spawnLightning?.(nearest.x - 16, nearest.y - 240, nearest.x, nearest.y, '#2f9ed6');
+          state.vfx?.spawnLightning?.(nearest.x + 20, nearest.y - 225, nearest.x, nearest.y, '#62c4f5');
+          damageEnemy(state, nearest, boltDmg, { isProc: true, ignoreArmor: true, hitstop: 0, postureFlat: 18 });
+          triggerThunderChain(state, nearest, boltDmg, 2, 18);
         }
       } else {
         p.dead = true;
@@ -1494,36 +1619,45 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
     }
   }
 
-  // B. Sekiro-style Parry check FIRST (shrinking red telegraph ring!)
-  const parryBounds = getParryWindowBounds(state);
-  const allTargets = getAllTargets(state);
+  // B. Sekiro-style Parry check FIRST (edge presses only; held auto-combo cannot parry!)
   const parriedSet = new Set();
-  for (let i = 0; i < allTargets.length; i++) {
-    const t = allTargets[i];
-    if (!t.parryable) continue;
-    const p = t.parryRingProgress || 0;
-    if (p < parryBounds.min || p > parryBounds.max) continue;
-    const reach = radius + (t.radius || 24) + 38;
-    const inRange = dist(player.x, player.y, t.x, t.y) <= reach;
-    const inArc = sectorHitTest(player.x, player.y, aimAngle, Math.min(Math.PI, halfSpan + 0.6), reach, t.x, t.y, t.radius || 24);
-    if (inRange && inArc) {
-      triggerParrySuccess(state, t);
-      parriedSet.add(t);
+  if (isEdgePress) {
+    const parryBounds = getParryWindowBounds(state);
+    const allTargets = getAllTargets(state);
+    for (let i = 0; i < allTargets.length; i++) {
+      const t = allTargets[i];
+      if (!t.parryable) continue;
+      const p = t.parryRingProgress || 0;
+      const inWindow = t.parryWindowActive === true || (p >= parryBounds.min && p <= parryBounds.max);
+      if (!inWindow) continue;
+      const reach = radius + (t.radius || 24) + 38;
+      const inRange = dist(player.x, player.y, t.x, t.y) <= reach;
+      const inArc = sectorHitTest(player.x, player.y, aimAngle, Math.min(Math.PI, halfSpan + 0.6), reach, t.x, t.y, t.radius || 24);
+      if (inRange && inArc) {
+        triggerParrySuccess(state, t);
+        parriedSet.add(t);
+      }
     }
   }
 
   // C. Enemy & Boss hits (WHIFF = strictly 0 hitstop!)
   const dmgStats = getPlayerDamageStats(state, { isHeavy });
-  const rawDmg = isHeavy ? dmgStats.baseDamage * 1.38 : dmgStats.baseDamage;
+  const rawDmg = isChargedHeavy
+    ? dmgStats.baseDamage * 1.68
+    : (isHeavy ? dmgStats.baseDamage * 1.38 : dmgStats.baseDamage);
   const hitstopAmt = isHeavy ? COMBAT_PHYSICS.HITSTOP_HEAVY : COMBAT_PHYSICS.HITSTOP_LIGHT;
   const lightKb = windPressLv > 0 ? 115 : 68;
   const hits = executeSlashAreaHit(state, player.x, player.y, aimAngle, radius, halfSpan, rawDmg, {
     isHeavy,
+    isChargedHeavy,
+    ignoreArmor: isChargedHeavy,
+    ignoreFrontalBlock: isChargedHeavy,
+    interruptEnemy: isChargedHeavy,
     dir,
     skipSet: parriedSet,
     hitstop: hitstopAmt,
     knockback: isHeavy ? 270 : lightKb,
-    postureMult: 1.0
+    postureMult: isChargedHeavy ? 2.2 : 1.0
   });
 
   // Consume Still Water hit charge only when connecting
@@ -1634,22 +1768,357 @@ export function performPlayerSlash(state, isHeavyOverride = false) {
   };
 }
 
-export function performPlayerIai(state) {
+export function findExecutableTarget(state, maxRange = 145) {
+  const player = state && state.player;
+  if (!player) return null;
+  const targets = getAllTargets(state);
+  let best = null;
+  let bestD = maxRange;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t || t.dead || t.isDummy || (t.postureBrokenTimer || 0) <= 0) continue;
+    const d = dist(player.x, player.y, t.x, t.y);
+    if (d <= bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+export function sweepIaiSegmentCut(state, x1, y1, x2, y2, aimAngle = 0, isFullIntent = false) {
+  if (!state) return 0;
+  ensureCombatArrays(state);
+  const pad = isFullIntent ? 64 : COMBAT_PHYSICS.IAI_HIT_RADIUS_PAD;
+  let cutCount = 0;
+
+  for (let i = 0; i < state.projectiles.length; i++) {
+    const p = state.projectiles[i];
+    if (!p || p.dead || p.fromPlayer) continue;
+    const seg = pointToSegmentDist(p.x, p.y, x1, y1, x2, y2);
+    if (seg.dist <= pad + (p.radius || 12)) {
+      p.dead = true;
+      cutCount += 1;
+      state.audio?.playDeflectTalisman?.();
+      state.vfx?.spawnCutLine?.(p.x, p.y, aimAngle + 0.55, isFullIntent ? 82 : 56, isFullIntent ? '#dc2626' : '#ffffff', isFullIntent ? 3.8 : 3.0);
+      state.vfx?.spawnHitSparks?.(p.x, p.y, aimAngle, isFullIntent ? 8 : 5, '#e2e8f0', isFullIntent);
+      bumpCombo(state, 1);
+    }
+  }
+
+  for (let i = 0; i < state.props.length; i++) {
+    const prop = state.props[i];
+    if (!prop || prop.broken || prop.destroyed || prop.type === 'dummy') continue;
+    const seg = pointToSegmentDist(prop.x, prop.y, x1, y1, x2, y2);
+    if (seg.dist <= pad + (prop.radius || 22)) {
+      damageProp(state, prop, 999, { isHeavy: true, isIai: true, angle: aimAngle });
+    }
+  }
+
+  return cutCount;
+}
+
+export function performDashThrustSlash(state) {
   ensureCombatArrays(state);
   const player = state && state.player;
-  if (!player || player.dead) return { ok: false };
-  if ((player.iaiCharges || 0) <= 0 || (player.iaiDashTimer || 0) > 0) return { ok: false };
+  if (!player || player.dead) return { ok: false, hitCount: 0 };
 
   const weapon = getWeaponForPlayer(player);
   const ws = weapon.stats;
   const pal = weapon.palette;
   const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+  const startX = player.x;
+  const startY = player.y;
+  const pad = ARENA.MARGIN + 22;
 
-  // Consume charge & start cooldown
-  player.iaiCharges -= 1;
-  if ((player.iaiCooldownTimer || 0) <= 0) {
-    player.iaiCooldownTimer = player.iaiMaxCooldown || ws.iaiCooldown;
+  player.dashTimer = 0;
+  player.postDashWindow = 0;
+  player.dashVx = 0;
+  player.dashVy = 0;
+  player.x = clamp(startX + Math.cos(aimAngle) * 105, pad, ARENA.W - pad);
+  player.y = clamp(startY + Math.sin(aimAngle) * 105, pad, ARENA.H - pad);
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.activeSlashAngle = aimAngle;
+  player.activeSlashTimer = 0.14;
+  player.attackCd = Math.max(0.14, (ws.attackCooldown || 0.24) * 0.85);
+  player.sx = 1.30;
+  player.sy = 0.78;
+  player.parryActiveTimer = 0;
+
+  const hasDodgeBuff = (player.perfectDodgeBuffTimer || 0) > 0;
+  if (hasDodgeBuff) player.perfectDodgeBuffTimer = 0;
+
+  const radius = (ws.slashRadius || 118) * 1.28;
+  const halfSpan = 0.82;
+  const midX = (startX + player.x) * 0.5;
+  const midY = (startY + player.y) * 0.5;
+
+  state.audio?.playWhoosh?.(2);
+  state.vfx?.spawnAfterimage?.(startX, startY, player.facing, pal.scarfColor || '#3b6ea8', player.bobY || 0);
+  state.vfx?.spawnSlash?.({
+    x: player.x,
+    y: player.y,
+    angle: aimAngle,
+    dir: player.comboSide >= 0 ? 1 : -1,
+    radius,
+    heavy: false,
+    halfSpan,
+    fillStyle: hasDodgeBuff ? 'rgba(205, 240, 255, 0.94)' : (pal.slashFillHeavy || pal.slashFillLight),
+    edgeStroke: hasDodgeBuff ? '#3b6ea8' : (pal.slashEdgeHeavy || pal.slashEdgeLight),
+    dur: 0.14
+  });
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
+  const hits = executeSlashAreaHit(state, midX, midY, aimAngle, radius, halfSpan, dmgStats.baseDamage * 1.25, {
+    isHeavy: false,
+    isDashThrust: true,
+    forceCrit: hasDodgeBuff,
+    postureMult: 1.5,
+    knockback: 180,
+    hitstop: COMBAT_PHYSICS.HITSTOP_LIGHT
+  });
+
+  if (hits.length > 0) {
+    player.comboStep = 1;
+    player.comboTimer = COMBAT_PHYSICS.COMBO_RESET_SEC;
+    if (hasDodgeBuff) {
+      state.vfx?.spawnFloatingText?.(player.x, player.y - 44, '踏风会心!', '#3b6ea8', 1.22);
+      if (player.iaiCharges < player.iaiMaxCharges) {
+        const refund = (player.iaiMaxCooldown || ws.iaiCooldown || 4.8) * 0.35;
+        player.iaiCooldownTimer = (player.iaiCooldownTimer || player.iaiMaxCooldown || 4.8) - refund;
+        if (player.iaiCooldownTimer <= 0) {
+          const overflow = -player.iaiCooldownTimer;
+          player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+          player.iaiCooldownTimer = player.iaiCharges < player.iaiMaxCharges
+            ? Math.max(0.05, (player.iaiMaxCooldown || ws.iaiCooldown || 4.8) - overflow)
+            : 0;
+        }
+      }
+    }
   }
+
+  return { ok: true, hitCount: hits.length, usedPerfectDodgeBuff: hasDodgeBuff };
+}
+
+export function performRiposteSlash(state, target) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead) return { ok: false, hitCount: 0 };
+
+  player.riposteWindow = 0;
+  player.riposteTarget = null;
+  player.parryActiveTimer = 0;
+
+  const weapon = getWeaponForPlayer(player);
+  const ws = weapon.stats;
+  const pad = ARENA.MARGIN + 22;
+  let aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+  const hasTarget = Boolean(target && !target.dead && dist(player.x, player.y, target.x, target.y) <= 175);
+
+  if (hasTarget) {
+    const fromT = angleTo(target.x, target.y, player.x, player.y);
+    player.x = clamp(target.x + Math.cos(fromT) * 56, pad, ARENA.W - pad);
+    player.y = clamp(target.y + Math.sin(fromT) * 56, pad, ARENA.H - pad);
+    aimAngle = angleTo(player.x, player.y, target.x, target.y);
+    player.aimAngle = aimAngle;
+  }
+
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.activeSlashAngle = aimAngle;
+  player.activeSlashTimer = 0.16;
+  player.attackCd = Math.max(0.18, (ws.attackCooldown || 0.24) * 0.9);
+  player.invulnTimer = Math.max(player.invulnTimer || 0, 0.22);
+  player.sx = 1.32;
+  player.sy = 0.78;
+
+  const fxX = hasTarget ? target.x : (player.x + Math.cos(aimAngle) * 60);
+  const fxY = hasTarget ? target.y : (player.y + Math.sin(aimAngle) * 60);
+  state.audio?.playParryClang?.();
+  state.vfx?.spawnCutLine?.(fxX, fxY, aimAngle + 0.55, 210, '#ffcf56', 5.6);
+  state.vfx?.spawnCutLine?.(fxX, fxY, aimAngle - 0.55, 210, '#ffffff', 4.6);
+  state.vfx?.spawnFloatingText?.(fxX, fxY - 46, '一闪!', '#c98a18', 1.38);
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const rawDmg = dmgStats.baseDamage * 1.85;
+  let hitCount = 0;
+
+  if (hasTarget) {
+    damageEnemy(state, target, rawDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      postureFlat: 32,
+      hitstop: 0.085,
+      knockback: 220,
+      angle: aimAngle,
+      isSlash: true
+    });
+    hitCount = 1;
+  } else {
+    const hits = executeSlashAreaHit(state, player.x, player.y, aimAngle, (ws.slashRadius || 118) * 1.15, 1.24, rawDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      postureFlat: 32,
+      hitstop: 0.085,
+      knockback: 220
+    });
+    hitCount = hits.length;
+  }
+
+  return { ok: true, hitCount, target: hasTarget ? target : null };
+}
+
+export function performPlayerExecution(state, target) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead || !target || target.dead) return { ok: false, dealt: 0, killed: false };
+
+  const pad = ARENA.MARGIN + 22;
+  const fromT = angleTo(target.x, target.y, player.x, player.y);
+  player.x = clamp(target.x + Math.cos(fromT) * 52, pad, ARENA.W - pad);
+  player.y = clamp(target.y + Math.sin(fromT) * 52, pad, ARENA.H - pad);
+
+  const aimAngle = angleTo(player.x, player.y, target.x, target.y);
+  player.aimAngle = aimAngle;
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.execTimer = 0.22;
+  player.invulnTimer = Math.max(player.invulnTimer || 0, 0.32);
+  player.parryActiveTimer = 0;
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
+  player.sx = 1.38;
+  player.sy = 0.72;
+
+  addHitstop(state, 0.11);
+  if (typeof state.audio?.playExecutionSlash === 'function') {
+    state.audio.playExecutionSlash();
+  } else {
+    state.audio?.playMeatCleave?.(true, 3);
+  }
+  state.vfx?.spawnCutLine?.(target.x, target.y, aimAngle + 0.62, 240, '#dc2626', 6.4);
+  state.vfx?.spawnCutLine?.(target.x, target.y, aimAngle - 0.62, 240, '#ffffff', 5.0);
+  state.vfx?.spawnShockwave?.(target.x, target.y, 160, '#dc2626', 6.2);
+  state.vfx?.spawnFloatingText?.(target.x, target.y - 54, '断风处决!', '#dc2626', 1.48);
+  addScreenShake(state, 13.5, aimAngle);
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const heavyBase = dmgStats.baseDamage * 1.38;
+  let res;
+
+  if (!target.isBoss && !target.eliteAffix && target.hp <= target.maxHp * 0.65) {
+    const execDmg = Math.max(target.hp + 50, Math.round(heavyBase * 3.2));
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      isExecution: true,
+      exactDamage: execDmg,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  } else if (!target.isBoss) {
+    const execDmg = Math.round(heavyBase * 3.2);
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  } else {
+    const rawBossExec = Math.round(heavyBase * 2.8 * dmgStats.critMult);
+    const execDmg = Math.min(rawBossExec, Math.round(target.maxHp * 0.18));
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      isExecution: true,
+      exactDamage: execDmg,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  }
+
+  // Immediately reset target posture after execution
+  target.postureBrokenTimer = 0;
+  target.posture = 0;
+  if (!target.dead) {
+    target.state = target.isBoss ? 'idle' : 'recover';
+    target.stateTimer = 0.45;
+  }
+
+  // Outward crowd control blast (160px radius, ~220px displacement impulse)
+  const others = getAllTargets(state);
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (!o || o === target || o.dead || o.isBoss) continue;
+    if (dist(target.x, target.y, o.x, o.y) <= 160 + (o.radius || 22)) {
+      const a = angleTo(target.x, target.y, o.x, o.y);
+      o.vx = (o.vx || 0) + Math.cos(a) * 680;
+      o.vy = (o.vy || 0) + Math.sin(a) * 680;
+      o.stunnedTimer = Math.max(o.stunnedTimer || 0, 0.45);
+    }
+  }
+
+  // Restore 50% of Iai recharge progress (consumes 0 Iai charges)
+  if (player.iaiCharges < player.iaiMaxCharges) {
+    const refund = (player.iaiMaxCooldown || 4.8) * 0.50;
+    player.iaiCooldownTimer = (player.iaiCooldownTimer || player.iaiMaxCooldown || 4.8) - refund;
+    if (player.iaiCooldownTimer <= 0) {
+      const overflow = -player.iaiCooldownTimer;
+      player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+      player.iaiCooldownTimer = player.iaiCharges < player.iaiMaxCharges
+        ? Math.max(0.05, (player.iaiMaxCooldown || 4.8) - overflow)
+        : 0;
+    }
+  }
+
+  return { ok: true, dealt: res.dealt, killed: res.killed, target };
+}
+
+export function performPlayerIai(state) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead) return { ok: false };
+
+  const weapon = getWeaponForPlayer(player);
+  const ws = weapon.stats;
+  const pal = weapon.palette;
+  const isFreeChainDash = (ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < ws.iaiMultiDash;
+  if (!isFreeChainDash && (player.iaiCharges || 0) <= 0) return { ok: false };
+  if ((player.iaiTravelTimer || 0) > 0) return { ok: false };
+
+  const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+
+  // Consume charge & manage Murasame 2-stage free chain window
+  if (!isFreeChainDash) {
+    player.iaiCharges -= 1;
+    if ((player.iaiCooldownTimer || 0) <= 0) {
+      player.iaiCooldownTimer = player.iaiMaxCooldown || ws.iaiCooldown;
+    }
+    if ((ws.iaiMultiDash || 1) >= 2) {
+      player.iaiChainWindow = 0.85;
+      player.iaiChainCount = 1;
+    }
+  } else {
+    player.iaiChainCount = (player.iaiChainCount || 0) + 1;
+    if (player.iaiChainCount >= ws.iaiMultiDash) {
+      player.iaiChainWindow = 0;
+      player.iaiChainCount = 0;
+    }
+  }
+  const chainDmgMult = isFreeChainDash ? 0.85 : 1.0;
 
   const distMult = hasRelic(state, 'white_feather') ? 1.15 : 1.0;
   const dashDist = (ws.iaiDistance || 292) * distMult;
@@ -1658,29 +2127,44 @@ export function performPlayerIai(state) {
   const endX = clamp(startX + Math.cos(aimAngle) * dashDist, ARENA.MARGIN + 24, ARENA.W - ARENA.MARGIN - 24);
   const endY = clamp(startY + Math.sin(aimAngle) * dashDist, ARENA.MARGIN + 24, ARENA.H - ARENA.MARGIN - 24);
 
-  // Record Murasame multi-dash window
-  if ((ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) <= 0) {
-    player.iaiChainWindow = 0.72;
-    player.iaiChainCount = 1;
-  } else if ((player.iaiChainWindow || 0) > 0) {
-    player.iaiChainCount = (player.iaiChainCount || 0) + 1;
-    if (player.iaiChainCount >= (ws.iaiMultiDash || 1)) {
-      player.iaiChainWindow = 0;
-      player.iaiChainCount = 0;
+  // Compute Iai base damage (consuming Mumei Sword Intent while preserving 0.5 remainder!)
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  let intentMult = 1.0;
+  let intentStacks = 0;
+  let isFullIntent = false;
+  if (ws.chargeIai) {
+    const stacks = Math.floor(player.swordIntent || 0);
+    if (stacks >= 1) {
+      intentStacks = stacks;
+      intentMult = 1 + stacks * 0.28;
+      player.swordIntent = Math.max(0, Number((player.swordIntent - stacks).toFixed(4)));
+      isFullIntent = stacks >= 5;
+      state.vfx?.spawnFloatingText?.(
+        endX,
+        endY - 46,
+        isFullIntent ? '倾意 · 断空!' : `倾意 x${stacks}!`,
+        isFullIntent ? '#dc2626' : '#c98a18',
+        isFullIntent ? 1.42 : 1.24
+      );
     }
   }
 
-  // Teleport with invulnerability & trail afterimages
+  // Physical 3-stage travel setup (no instant teleport!)
   player.iaiStartX = startX;
   player.iaiStartY = startY;
   player.iaiEndX = endX;
   player.iaiEndY = endY;
-  player.iaiDashTimer = 0.14;
+  player.iaiTravelMax = 0.065;
+  player.iaiTravelTimer = 0.065;
+  player.iaiBrakeMax = 0.085;
+  player.iaiBrakeTimer = 0;
+  player._iaiSheathePlayed = false;
+  player._iaiFullIntent = isFullIntent;
+  player.iaiDashTimer = 0.15;
   player.invulnTimer = Math.max(player.invulnTimer || 0, 0.34);
   player.sheatheTimer = 0.42;
   player.guardGlintTimer = 0.28;
-  player.x = endX;
-  player.y = endY;
+  player.parryActiveTimer = 0;
   player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
   player.lungeVx = Math.cos(aimAngle) * 180;
   player.lungeVy = Math.sin(aimAngle) * 180;
@@ -1689,8 +2173,7 @@ export function performPlayerIai(state) {
 
   // VFX & audio
   state.audio?.playIaiDash?.();
-  state.audio?.playSheatheClick?.();
-  state.vfx?.spawnIaiRibbon?.(startX, startY, endX, endY, pal.iaiColor || '#df4c6b');
+  state.vfx?.spawnIaiRibbon?.(startX, startY, endX, endY, isFullIntent ? '#dc2626' : (pal.iaiColor || '#df4c6b'));
   for (let i = 0; i < 4; i++) {
     const t = i / 4;
     state.vfx?.spawnAfterimage?.(
@@ -1702,34 +2185,68 @@ export function performPlayerIai(state) {
     );
   }
   state.vfx?.applyWindImpulse?.(endX, endY, aimAngle, 185, 360);
-  addScreenShake(state, 5.2, aimAngle);
+  addScreenShake(state, isFullIntent ? 8.5 : 5.2, aimAngle);
 
-  // Compute Iai base damage (consuming Mumei Sword Intent if present!)
-  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
-  let intentMult = 1.0;
-  if (ws.chargeIai && (player.swordIntent || 0) >= 1) {
-    const stacks = Math.floor(player.swordIntent);
-    intentMult = 1 + stacks * 0.22;
-    player.swordIntent = 0;
-    state.vfx?.spawnFloatingText?.(endX, endY - 46, `倾意 x${stacks}!`, '#c98a18', 1.24);
-  }
+  // Immediately sweep projectiles & breakable props along dash path
+  sweepIaiSegmentCut(state, startX, startY, endX, endY, aimAngle, isFullIntent);
 
   const bloodLv = getPerkLevel(state, 'blood_sakura_iai');
-  const iaiBaseDmg = Math.round(dmgStats.baseDamage * (ws.iaiDamageMult || 1.85) * intentMult);
+  const iaiBaseDmg = Math.round(dmgStats.baseDamage * (ws.iaiDamageMult || 1.85) * intentMult * chainDmgMult);
+  const hitPad = isFullIntent ? 64 : COMBAT_PHYSICS.IAI_HIT_RADIUS_PAD;
 
   // Queue staggered delayed X-slashes along dash line
   const liveTargets = getAllTargets(state);
   const queued = queueIaiDelayedCuts(startX, startY, endX, endY, aimAngle, liveTargets, state.delayedCuts, {
     baseDamage: iaiBaseDmg,
-    iaiColor: pal.iaiColor || '#df4c6b',
-    bloodSakuraLv: bloodLv
+    iaiColor: isFullIntent ? '#dc2626' : (pal.iaiColor || '#df4c6b'),
+    bloodSakuraLv: bloodLv,
+    hitPad
   });
 
-  // Iai Resonance 3: piercing 2+ enemies immediately refunds 1 charge!
-  if (getResonanceTier(state, 'iai') >= 3 && queued.length >= 2) {
-    player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
-    if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
-    state.vfx?.spawnFloatingText?.(endX, endY - 56, '残月返锋!', '#dc4a4a', 1.18);
+  // Full 5-stack Sword Intent transformation: 60% posture shatter + 165px cross vacuum shockwave
+  if (isFullIntent) {
+    for (let i = 0; i < queued.length; i++) {
+      const t = queued[i].enemy;
+      if (t && !t.dead) {
+        applyPostureDamage(state, t, Math.round((t.maxPosture || 60) * 0.60), 'iai');
+      }
+    }
+    const vacRadius = 165;
+    const vacDmg = Math.round(dmgStats.baseDamage * 1.15);
+    addHitstop(state, 0.095);
+    state.vfx?.spawnCutLine?.(endX, endY, aimAngle + Math.PI * 0.25, 230, '#dc2626', 6.2);
+    state.vfx?.spawnCutLine?.(endX, endY, aimAngle - Math.PI * 0.25, 230, '#ffffff', 4.8);
+    state.vfx?.spawnShockwave?.(endX, endY, vacRadius, '#dc2626', 6.5);
+    const allT = getAllTargets(state);
+    for (let i = 0; i < allT.length; i++) {
+      const t = allT[i];
+      if (!t || t.dead) continue;
+      if (dist(endX, endY, t.x, t.y) <= vacRadius + (t.radius || 22)) {
+        damageEnemy(state, t, vacDmg, {
+          ignoreArmor: true,
+          isProc: true,
+          isIai: true,
+          hitstop: 0,
+          angle: angleTo(endX, endY, t.x, t.y)
+        });
+      }
+    }
+  }
+
+  // Iai Resonance 3: refund on >=2 pierced OR broken Boss, AND spawn 4 radiating homing sakura petals
+  if (getResonanceTier(state, 'iai') >= 3) {
+    const hitBrokenBoss = queued.some((c) => c.enemy && c.enemy.isBoss && (c.enemy.postureBrokenTimer || 0) > 0);
+    if (queued.length >= 2 || hitBrokenBoss) {
+      player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+      if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
+      state.vfx?.spawnFloatingText?.(endX, endY - 56, '残月返锋!', '#dc4a4a', 1.18);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = aimAngle + (Math.PI * 2 * i) / 4;
+      spawnHomingPetal(state, endX, endY, a, Math.round(dmgStats.baseDamage * 0.32), {
+        color: pal.iaiColor || '#f48fb1'
+      });
+    }
   }
 
   // Swallow Shadow Iai: residual path slash after 0.28s
@@ -1790,17 +2307,18 @@ export function performPlayerIai(state) {
     }
   }
 
-  // Iai Talismans perk (+ Ink Resonance 3 extra talisman & orbit cooldown refresh)
+  // Iai Talismans perk (+ Ink Resonance 3: 2 homing slow talismans & orbit sword hitCds reset)
   const talismanLv = getPerkLevel(state, 'iai_talismans');
   const inkRes3 = getResonanceTier(state, 'ink') >= 3;
   if (talismanLv > 0 || inkRes3) {
-    const count = (talismanLv > 0 ? [0, 2, 3, 4][talismanLv] : 0) + (inkRes3 ? 1 : 0);
+    const count = (talismanLv > 0 ? [0, 2, 3, 4][talismanLv] : 0) + (inkRes3 ? 2 : 0);
     const ratio = talismanLv >= 2 ? 0.58 : 0.42;
     const tDmg = Math.round(dmgStats.baseDamage * ratio * getInkDamageMult(state));
     for (let i = 0; i < count; i++) {
       const a = aimAngle + Math.PI + ((i - (count - 1) * 0.5) * 0.42);
       spawnInkTalisman(state, startX, startY, a, tDmg, {
-        slowEnemy: talismanLv >= 1,
+        slowEnemy: talismanLv >= 1 || inkRes3,
+        slowDur: inkRes3 ? 1.2 : 0,
         staggerEnemy: talismanLv >= 2,
         pierce: talismanLv >= 3 ? 1 : 0,
         explodeAtEnd: talismanLv >= 3
@@ -1813,7 +2331,7 @@ export function performPlayerIai(state) {
     }
   }
 
-  return { ok: true, hitCount: queued.length, startX, startY, endX, endY };
+  return { ok: true, hitCount: queued.length, startX, startY, endX, endY, isFullIntent, intentStacks, isFreeChainDash };
 }
 
 export function updateDelayedCuts(state, dt) {
@@ -1840,9 +2358,14 @@ export function updateDelayedCuts(state, dt) {
       const ws = getWeaponForPlayer(player).stats;
       dmg = ws.baseDamage * (ws.iaiDamageMult || 1.85);
     }
-    if (iaiRes2) dmg *= 1.22;
+    if (iaiRes2) dmg *= 1.25;
     if (hasLacquer) dmg *= 1.25;
     if (bloodLv > 0) dmg *= 1 + [0, 0.20, 0.35, 0.55][bloodLv];
+
+    if (player && !player._iaiSheathePlayed) {
+      player._iaiSheathePlayed = true;
+      state.audio?.playSheatheClick?.();
+    }
 
     const cutLen = bloodLv >= 2 ? 220 : 165;
     state.audio?.playIaiDetonate?.(order);
@@ -1921,10 +2444,21 @@ export function initRoomCombatBuffs(state) {
   const unyieldingLv = getPerkLevel(state, 'unyielding_stance');
   let startShield = 0;
   if (unyieldingLv >= 2) startShield += unyieldingLv >= 3 ? 35 : 20;
-  if (getResonanceTier(state, 'heavy') >= 2) startShield += 12;
+  if (getResonanceTier(state, 'heavy') >= 2) startShield += 15;
   if (startShield > 0) {
     player.shield = Math.max(player.shield || 0, startShield);
   }
+
+  player.crimsonRes3KillsThisRoom = 0;
+  player.crimsonRes3Cd = 0;
+  player.thunderRefundCd = 0;
+  player.riposteWindow = 0;
+  player.riposteTarget = null;
+  player.perfectDodgeBuffTimer = 0;
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
 }
 
 export function updateCombatExtras(state, dt, timeSec) {

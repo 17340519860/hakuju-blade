@@ -105,22 +105,28 @@ function buildArenaProps(nodeType, actIndex) {
 }
 
 /**
- * 生成 5 列分支幕次节点图，确保从第 0 列出发必定可达第 4 列首领且无孤立节点。
+ * 生成 7 列分支幕次节点图（Col 0 -> Col 6），确保从第 0 列出发必定可达第 6 列首领且无孤立节点。
  */
-export function generateActMap(actIndex = 0) {
+export function generateActMap(actIndex = 0, shuraDepth = 0) {
   const safeActIdx = Math.max(0, Math.min(ACTS.length - 1, actIndex % ACTS.length));
   const act = ACTS[safeActIdx];
 
-  const col1Types = shuffle(['combat', Math.random() < 0.62 ? 'elite' : 'shrine']);
-  const col2Pool = shuffle([
-    'teahouse',
-    'shop',
-    Math.random() < 0.55 ? 'shrine' : 'combat'
-  ]);
-  const col3Types = shuffle([
-    'elite',
-    Math.random() < 0.5 ? 'teahouse' : 'shop'
-  ]);
+  const col1Types = Math.random() < 0.25
+    ? shuffle(['combat', 'shrine'])
+    : ['combat', 'combat'];
+  const col2Types = shuffle(['combat', 'elite', 'shrine']);
+  const col3Types = shuffle(['shop', 'teahouse', 'combat']);
+  const col4Types = shuffle(['elite', 'combat', Math.random() < 0.5 ? 'combat' : 'shrine']);
+  const col5Types = (shuraDepth > 0 && Math.random() < 0.5)
+    ? shuffle(['elite', Math.random() < 0.5 ? 'teahouse' : 'shop'])
+    : shuffle(['teahouse', 'shop']);
+
+  const c2MiddleNext = Math.random() < 0.5
+    ? [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`]
+    : [`a${actIndex}_c3_r1`, `a${actIndex}_c3_r2`];
+  const c3MiddleNext = Math.random() < 0.5
+    ? [`a${actIndex}_c4_r0`, `a${actIndex}_c4_r1`]
+    : [`a${actIndex}_c4_r1`, `a${actIndex}_c4_r2`];
 
   const nodes = [
     // Col 0: 起始战斗
@@ -152,42 +158,42 @@ export function generateActMap(actIndex = 0) {
       nextIds: [`a${actIndex}_c2_r1`, `a${actIndex}_c2_r2`],
       cleared: false
     },
-    // Col 2: 三线中庭
+    // Col 2: 三线前庭
     {
       id: `a${actIndex}_c2_r0`,
       col: 2,
       row: 0,
-      type: col2Pool[0],
-      label: NODE_LABELS[col2Pool[0]],
-      nextIds: [`a${actIndex}_c3_r0`],
+      type: col2Types[0],
+      label: NODE_LABELS[col2Types[0]],
+      nextIds: [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`],
       cleared: false
     },
     {
       id: `a${actIndex}_c2_r1`,
       col: 2,
       row: 1,
-      type: col2Pool[1],
-      label: NODE_LABELS[col2Pool[1]],
-      nextIds: [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`],
+      type: col2Types[1],
+      label: NODE_LABELS[col2Types[1]],
+      nextIds: c2MiddleNext,
       cleared: false
     },
     {
       id: `a${actIndex}_c2_r2`,
       col: 2,
       row: 2,
-      type: col2Pool[2],
-      label: NODE_LABELS[col2Pool[2]],
-      nextIds: [`a${actIndex}_c3_r1`],
+      type: col2Types[2],
+      label: NODE_LABELS[col2Types[2]],
+      nextIds: [`a${actIndex}_c3_r1`, `a${actIndex}_c3_r2`],
       cleared: false
     },
-    // Col 3: 决战前夜
+    // Col 3: 三线中庭（休整与市集）
     {
       id: `a${actIndex}_c3_r0`,
       col: 3,
       row: 0,
       type: col3Types[0],
       label: NODE_LABELS[col3Types[0]],
-      nextIds: [`a${actIndex}_c4_r0`],
+      nextIds: [`a${actIndex}_c4_r0`, `a${actIndex}_c4_r1`],
       cleared: false
     },
     {
@@ -196,13 +202,69 @@ export function generateActMap(actIndex = 0) {
       row: 1,
       type: col3Types[1],
       label: NODE_LABELS[col3Types[1]],
-      nextIds: [`a${actIndex}_c4_r0`],
+      nextIds: c3MiddleNext,
       cleared: false
     },
-    // Col 4: 幕次首领
+    {
+      id: `a${actIndex}_c3_r2`,
+      col: 3,
+      row: 2,
+      type: col3Types[2],
+      label: NODE_LABELS[col3Types[2]],
+      nextIds: [`a${actIndex}_c4_r1`, `a${actIndex}_c4_r2`],
+      cleared: false
+    },
+    // Col 4: 三线深庭
     {
       id: `a${actIndex}_c4_r0`,
       col: 4,
+      row: 0,
+      type: col4Types[0],
+      label: NODE_LABELS[col4Types[0]],
+      nextIds: [`a${actIndex}_c5_r0`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c4_r1`,
+      col: 4,
+      row: 1,
+      type: col4Types[1],
+      label: NODE_LABELS[col4Types[1]],
+      nextIds: [`a${actIndex}_c5_r0`, `a${actIndex}_c5_r1`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c4_r2`,
+      col: 4,
+      row: 2,
+      type: col4Types[2],
+      label: NODE_LABELS[col4Types[2]],
+      nextIds: [`a${actIndex}_c5_r1`],
+      cleared: false
+    },
+    // Col 5: 决战前夜
+    {
+      id: `a${actIndex}_c5_r0`,
+      col: 5,
+      row: 0,
+      type: col5Types[0],
+      label: NODE_LABELS[col5Types[0]],
+      nextIds: [`a${actIndex}_c6_r0`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c5_r1`,
+      col: 5,
+      row: 1,
+      type: col5Types[1],
+      label: NODE_LABELS[col5Types[1]],
+      nextIds: [`a${actIndex}_c6_r0`],
+      cleared: false
+    },
+    // Col 6: 幕次首领
+    {
+      id: `a${actIndex}_c6_r0`,
+      col: 6,
       row: 0,
       type: 'boss',
       label: act.bossName,
@@ -227,7 +289,20 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
         ]
       ];
     }
-    return [
+    if (col === 1) {
+      return [
+        [
+          { type: 'ronin', count: 2 + depthBoost },
+          { type: 'talisman', count: 1 }
+        ],
+        [
+          { type: 'ronin', count: 2 + depthBoost },
+          { type: 'talisman', count: 1 },
+          { type: 'bomber', count: 1 }
+        ]
+      ];
+    }
+    const waves = [
       [
         { type: 'ronin', count: 2 + depthBoost },
         { type: 'talisman', count: 2 }
@@ -235,9 +310,17 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
       [
         { type: 'samurai', count: 1 },
         { type: 'ronin', count: 2 },
-        { type: 'bomber', count: 1 + (col >= 2 ? 1 : 0) }
+        { type: 'bomber', count: 1 + (col >= 3 ? 1 : 0) }
       ]
     ];
+    if (col >= 4) {
+      waves.push([
+        { type: 'lancer', count: 1 },
+        { type: 'samurai', count: 1 },
+        { type: 'talisman', count: 1 + (shuraDepth > 0 ? 1 : 0) }
+      ]);
+    }
+    return waves;
   }
 
   if (actIdx === 1) {
@@ -259,32 +342,37 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
         { type: 'bomber', count: 1 }
       ]);
     }
+    if (col >= 4) {
+      waves[2].push({ type: 'monk', count: 1 });
+    }
     return waves;
   }
 
   // actIdx >= 2: 云海白玉天坛精锐混编
+  const lateBoost = col >= 4 ? 1 : 0;
   return [
     [
-      { type: 'lancer', count: 2 },
+      { type: 'lancer', count: 2 + (col >= 5 ? 1 : 0) },
       { type: 'talisman', count: 2 + depthBoost }
     ],
     [
       { type: 'monk', count: 1 },
-      { type: 'parasol', count: 1 },
-      { type: 'ninja', count: 2 }
+      { type: 'parasol', count: 1 + (col >= 4 && shuraDepth > 0 ? 1 : 0) },
+      { type: 'ninja', count: 2 + lateBoost }
     ],
     [
-      { type: 'samurai', count: 1 + (shuraDepth > 0 ? 1 : 0) },
-      { type: 'lancer', count: 1 },
+      { type: 'samurai', count: 1 + (shuraDepth > 0 || col >= 4 ? 1 : 0) },
+      { type: 'lancer', count: 1 + (col >= 3 ? 1 : 0) },
       { type: 'bomber', count: 1 }
     ]
   ];
 }
 
-function makeEliteWaves(actIdx, shuraDepth) {
+function makeEliteWaves(actIdx, col, shuraDepth) {
   const affixA = pick(ELITE_AFFIXES);
   const affixB = pick(ELITE_AFFIXES.filter((a) => a !== affixA)) || affixA;
   const extra = Math.min(2, Math.floor(shuraDepth / 2));
+  const lateElite = col >= 4 ? 1 : 0;
 
   if (actIdx === 0) {
     return [
@@ -294,7 +382,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
       ],
       [
         { type: 'lancer', count: 1, eliteAffix: affixB },
-        { type: 'ronin', count: 2 + extra },
+        { type: 'ronin', count: 2 + extra + lateElite },
         { type: 'bomber', count: 1 }
       ]
     ];
@@ -304,11 +392,11 @@ function makeEliteWaves(actIdx, shuraDepth) {
     return [
       [
         { type: 'parasol', count: 1, eliteAffix: affixA },
-        { type: 'ninja', count: 2 + extra }
+        { type: 'ninja', count: 2 + extra + lateElite }
       ],
       [
         { type: 'monk', count: 1, eliteAffix: affixB },
-        { type: 'lancer', count: 1 },
+        { type: 'lancer', count: 1 + (lateElite > 0 && shuraDepth > 0 ? 1 : 0) },
         { type: 'talisman', count: 2 }
       ]
     ];
@@ -318,7 +406,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
     [
       { type: 'monk', count: 1, eliteAffix: affixA },
       { type: 'parasol', count: 1, eliteAffix: affixB },
-      { type: 'ninja', count: 2 }
+      { type: 'ninja', count: 2 + lateElite }
     ],
     [
       { type: 'samurai', count: 1, eliteAffix: pick(ELITE_AFFIXES) },
@@ -328,7 +416,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
     [
       { type: 'bomber', count: 1 + extra },
       { type: 'ninja', count: 2 },
-      { type: 'samurai', count: 1 }
+      { type: 'samurai', count: 1 + lateElite }
     ]
   ];
 }
@@ -360,7 +448,7 @@ export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', s
 
   if (nodeType === 'elite') {
     return {
-      waves: makeEliteWaves(safeAct, shuraDepth),
+      waves: makeEliteWaves(safeAct, col, shuraDepth),
       props,
       rewardSilver: Math.round((78 + safeAct * 24 + col * 8) * shuraSilverMult),
       rewardJade: Math.round(28 + safeAct * 12 + shuraJadeBonus)

@@ -36,11 +36,21 @@ function getActThemeId(actIndex) {
   return act.id || 'act1_sakura';
 }
 
-function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat') {
-  const base = 1 + actIndex * 0.34 + shuraDepth * 0.42;
-  if (nodeType === 'elite') return Number((base * 1.16).toFixed(3));
-  if (nodeType === 'boss') return Number((base * 1.12).toFixed(3));
-  return Number(base.toFixed(3));
+function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat', col = 0) {
+  const safeCol = nodeType === 'boss' ? 6 : clamp(col ?? 0, 0, 6);
+  let scale;
+  if (actIndex <= 0) {
+    scale = 1.00 + safeCol * 0.04;
+  } else if (actIndex === 1) {
+    scale = 1.48 + safeCol * 0.05;
+  } else {
+    scale = 2.12 + safeCol * 0.06;
+  }
+  scale += (shuraDepth || 0) * 0.45;
+  if (nodeType === 'elite') {
+    scale *= 1.10;
+  }
+  return Number(scale.toFixed(3));
 }
 
 function createPropEntity(raw, idx) {
@@ -121,7 +131,7 @@ export function createRunState(weaponId, save, mode = 'adventure') {
   player.postureDmgMult = metaBonuses.postureDmgMult;
   player.iaiCooldownMult = Number((1 / Math.max(0.5, metaBonuses.iaiRechargeMult)).toFixed(4));
 
-  const actMap = safeMode === 'dojo' ? [] : generateActMap(0);
+  const actMap = safeMode === 'dojo' ? [] : generateActMap(0, 0);
   const reachableNodeIds = safeMode === 'dojo'
     ? []
     : actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
@@ -157,6 +167,7 @@ export function createRunState(weaponId, save, mode = 'adventure') {
     postureDmgMult: metaBonuses.postureDmgMult,
     iaiCooldownMult: player.iaiCooldownMult,
     freeRerolls: 0,
+    rerollsLeft: 1 + (metaBonuses.bonusRerolls || 0),
     perkRerollCost: 45,
     shopRerollCost: 35,
     usedEventIds: [],
@@ -212,7 +223,7 @@ export class RunManager {
       discoveredRelics: [],
       defeatedEnemies: {},
       stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true }
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, keybindPreset: 'modern' }
     };
   }
 
@@ -448,7 +459,7 @@ export class RunManager {
     const run = this.run;
     if (!state || !run || !Array.isArray(waveDefs)) return;
 
-    const actScale = getActScale(run.actIndex, run.shuraDepth, run.currentNodeType);
+    const actScale = getActScale(run.actIndex, run.shuraDepth, run.currentNodeType, run.currentNodeCol ?? 0);
     const positions = state.enemies.map((e) => ({ x: e.x, y: e.y }));
     const spawnedNow = [];
 
@@ -795,7 +806,7 @@ export class RunManager {
       if (state) {
         state.props = (enc.props || []).map((p, i) => createPropEntity(p, i));
         const act = ACTS[((run.actIndex % ACTS.length) + ACTS.length) % ACTS.length] || ACTS[0];
-        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss'));
+        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6));
         if (boss) {
           boss.x = ARENA.W * 0.5;
           boss.y = ARENA.H * 0.3;
@@ -909,7 +920,8 @@ export class RunManager {
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices: run.pendingPerkChoices,
-      rerollCost: run.freeRerolls > 0 ? 0 : run.perkRerollCost,
+      rerollsLeft: (run.rerollsLeft || 0) + (run.freeRerolls || 0),
+      rerollCost: 0,
       title: guaranteedRare ? '精锐凯旋 · 秘卷悟道' : '战罢悟道 · 择一秘卷',
       subtitle: `获纹银 +${silverGain}、玉魂 +${jadeGain}。择一心法融入剑势。`
     });
@@ -925,6 +937,7 @@ export class RunManager {
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices,
+      rerollsLeft: 0,
       rerollCost: 0,
       allowReroll: false,
       title: run.mode === 'dojo' ? '演武道场 · 赐予心法' : '心法悟道',
@@ -962,24 +975,25 @@ export class RunManager {
 
   rerollPerks() {
     const run = this.run;
-    if (!run || run.mode === 'dojo') return { ok: false, reason: '道场不可重随' };
-    if (run.freeRerolls > 0) {
+    if (!run || run.mode === 'dojo') return { ok: false, reason: '道场不可重铸' };
+    const totalRerolls = (run.rerollsLeft || 0) + (run.freeRerolls || 0);
+    if (totalRerolls <= 0) {
+      return { ok: false, reason: '逆命重铸次数已用尽' };
+    }
+    if ((run.rerollsLeft || 0) > 0) {
+      run.rerollsLeft -= 1;
+    } else if ((run.freeRerolls || 0) > 0) {
       run.freeRerolls -= 1;
-    } else {
-      const cost = run.perkRerollCost || 45;
-      if (run.silver < cost) {
-        return { ok: false, reason: '纹银不足，无法重随' };
-      }
-      run.silver -= cost;
-      run.perkRerollCost = Math.min(95, cost + 15);
     }
 
     const guaranteedRare = run.perkDraftSource === 'elite';
-    run.pendingPerkChoices = rollPerkChoices(run, 3, guaranteedRare);
+    const prevIds = (run.pendingPerkChoices || []).map((c) => c.perk?.id).filter(Boolean);
+    run.pendingPerkChoices = rollPerkChoices(run, 3, guaranteedRare, prevIds);
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices: run.pendingPerkChoices,
-      rerollCost: run.freeRerolls > 0 ? 0 : run.perkRerollCost,
+      rerollsLeft: (run.rerollsLeft || 0) + (run.freeRerolls || 0),
+      rerollCost: 0,
       title: guaranteedRare ? '精锐凯旋 · 秘卷悟道' : '战罢悟道 · 择一秘卷'
     });
     return { ok: true, choices: run.pendingPerkChoices };
@@ -1088,6 +1102,19 @@ export class RunManager {
       return { ok: true, item: heal };
     }
 
+    if (category === 'rerollToken' || category === 'fate_slip') {
+      const item = inv.rerollTokenItem;
+      if (!item || item.sold) return { ok: false, reason: '补给已售罄' };
+      const cost = item.cost ?? 45;
+      if (run.silver < cost) return { ok: false, reason: '纹银不足' };
+      run.silver -= cost;
+      item.sold = true;
+      run.rerollsLeft = (run.rerollsLeft || 0) + (item.rerollGain || 1);
+      this._syncPlayerFromRun();
+      this.game?.ui?.showToast?.('购入逆命签，心法重铸次数 +1', 'indigo');
+      return { ok: true, item };
+    }
+
     return { ok: false, reason: '未知商品类别' };
   }
 
@@ -1175,8 +1202,9 @@ export class RunManager {
     run.actIndex += 1;
     run.roomCleared = false;
     run.currentNodeId = null;
+    run.currentNodeCol = 0;
     run.currentNodeType = null;
-    run.actMap = generateActMap(run.actIndex);
+    run.actMap = generateActMap(run.actIndex, run.shuraDepth);
     run.reachableNodeIds = run.actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
     // Partial recovery between acts
@@ -1205,8 +1233,9 @@ export class RunManager {
     run.actIndex = (run.actIndex + 1) % ACTS.length;
     run.roomCleared = false;
     run.currentNodeId = null;
+    run.currentNodeCol = 0;
     run.currentNodeType = null;
-    run.actMap = generateActMap(run.actIndex);
+    run.actMap = generateActMap(run.actIndex, run.shuraDepth);
     run.reachableNodeIds = run.actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
     const save = this._getSave();

@@ -784,6 +784,158 @@ export class KatanaAudioEngine {
     }
   }
 
+  playThunderDrumWarning() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Low menacing taiko rumble
+    this._scheduleTaiko(t, 0.28, 78, 34, this.sfxGain);
+    this._scheduleTaiko(t + 0.16, 0.20, 68, 30, this.sfxGain);
+
+    // Faint static warning buzz
+    const buzzSrc = this._makeNoiseSource(t, 0.36);
+    const buzzFilter = this.ctx.createBiquadFilter();
+    buzzFilter.type = 'bandpass';
+    buzzFilter.Q.setValueAtTime(5.2, t);
+    buzzFilter.frequency.setValueAtTime(1400, t);
+    buzzFilter.frequency.exponentialRampToValueAtTime(2400, t + 0.34);
+
+    const buzzGain = this.ctx.createGain();
+    buzzGain.gain.setValueAtTime(0.001, t);
+    buzzGain.gain.linearRampToValueAtTime(0.055, t + 0.06);
+    buzzGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+
+    buzzSrc.connect(buzzFilter);
+    buzzFilter.connect(buzzGain);
+    buzzGain.connect(this.sfxGain);
+
+    const hum = this.ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(64, t);
+    hum.frequency.linearRampToValueAtTime(72, t + 0.30);
+
+    const humFilter = this.ctx.createBiquadFilter();
+    humFilter.type = 'bandpass';
+    humFilter.Q.setValueAtTime(3.0, t);
+    humFilter.frequency.setValueAtTime(190, t);
+
+    const humGain = this.ctx.createGain();
+    humGain.gain.setValueAtTime(0.001, t);
+    humGain.gain.linearRampToValueAtTime(0.07, t + 0.05);
+    humGain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+
+    hum.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(this.sfxGain);
+    hum.start(t);
+    hum.stop(t + 0.34);
+  }
+
+  playChargeReady() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Crisp high-pitched metallic ring indicating full heavy charge
+    const partials = [
+      { freq: 2093.0, amp: 0.16, decay: 0.34, type: 'triangle' },
+      { freq: 3135.96, amp: 0.12, decay: 0.28, type: 'sine' },
+      { freq: 4186.01, amp: 0.08, decay: 0.22, type: 'sine' }
+    ];
+    for (let i = 0; i < partials.length; i++) {
+      const p = partials[i];
+      const osc = this.ctx.createOscillator();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(p.freq * 1.01, t);
+      osc.frequency.exponentialRampToValueAtTime(p.freq, t + 0.02);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(p.amp, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + p.decay);
+
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + p.decay + 0.02);
+    }
+
+    const pingSrc = this._makeNoiseSource(t, 0.032);
+    const pingFilter = this.ctx.createBiquadFilter();
+    pingFilter.type = 'highpass';
+    pingFilter.frequency.setValueAtTime(3600, t);
+    const pingGain = this.ctx.createGain();
+    pingGain.gain.setValueAtTime(0.14, t);
+    pingGain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+
+    pingSrc.connect(pingFilter);
+    pingFilter.connect(pingGain);
+    pingGain.connect(this.sfxGain);
+  }
+
+  playExecutionSlash() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Deep resonant chest punch for posture-break execution
+    this._scheduleTaiko(t, 0.34, 112, 32, this.sfxGain);
+
+    // Dual staggered cross-slash tearing noise bursts
+    const delays = [0, 0.038];
+    const freqs = [2400, 1750];
+    for (let i = 0; i < delays.length; i++) {
+      const start = t + delays[i];
+      const tearSrc = this._makeNoiseSource(start, 0.19);
+      const tearFilter = this.ctx.createBiquadFilter();
+      tearFilter.type = 'bandpass';
+      tearFilter.Q.setValueAtTime(2.0, start);
+      tearFilter.frequency.setValueAtTime(freqs[i], start);
+      tearFilter.frequency.exponentialRampToValueAtTime(360, start + 0.18);
+
+      const tearGain = this.ctx.createGain();
+      tearGain.gain.setValueAtTime(0.001, start);
+      tearGain.gain.linearRampToValueAtTime(i === 0 ? 0.34 : 0.28, start + 0.01);
+      tearGain.gain.exponentialRampToValueAtTime(0.001, start + 0.19);
+
+      tearSrc.connect(tearFilter);
+      tearFilter.connect(tearGain);
+      tearGain.connect(this.sfxGain);
+    }
+
+    // Sub resonance drop
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(132, t);
+    sub.frequency.exponentialRampToValueAtTime(32, t + 0.22);
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.42, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.26);
+
+    // Forged-steel cross-ring overtone
+    const rings = [
+      { freq: 987.77, amp: 0.14, decay: 0.42 },
+      { freq: 1479.98, amp: 0.10, decay: 0.36 }
+    ];
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      const osc = this.ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(r.freq * 1.02, t);
+      osc.frequency.exponentialRampToValueAtTime(r.freq * 0.94, t + r.decay);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(r.amp, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + r.decay);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + r.decay + 0.02);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Procedural Japanese Pentatonic BGM Synthesizer
   // ---------------------------------------------------------------------------

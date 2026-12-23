@@ -27,13 +27,15 @@ export const COMBAT_PHYSICS = {
   SPLIT_OFFSET_LIGHT: 8.5,
   SPLIT_OFFSET_HEAVY: 11.0,
   SPLIT_DECAY_DUR: 0.19,
-  IAI_SHEATHE_DELAY: 0.22,
-  IAI_STAGGER_STEP: 0.045,
+  IAI_SHEATHE_DELAY: 0.18,
+  IAI_STAGGER_STEP: 0.04,
   IAI_HIT_RADIUS_PAD: 34,
-  INPUT_BUFFER_SEC: 0.13,
+  INPUT_BUFFER_SEC: 0.18,
   COMBO_RESET_SEC: 0.62,
   PARRY_WINDOW_MIN: 0.56,
   PARRY_WINDOW_MAX: 1.04,
+  PARRY_ACTIVE_GRACE_SEC: 0.14,
+  PLAYER_PARRY_FRAMES_SEC: 0.12,
   POSTURE_BREAK_STUN: 2.8
 };
 
@@ -143,10 +145,10 @@ export const SCHOOL_META = {
     color: '#2e8b7d',
     bgTint: 'rgba(46, 139, 125, 0.11)',
     badge: '风',
-    resonance2Name: '朔风连袂',
-    resonance2: '斩击与挥风气浪伤害 +18%，攻击速度 +10%',
-    resonance3Name: '断风无迹',
-    resonance3: '每第 3 击额外释出一道贯穿风刃，并提升移速 16%'
+    resonance2Name: '疾风二相 · 追岚',
+    resonance2: '挥斩垫步与刃风范围 +18%，攻击速度 +10%',
+    resonance3Name: '疾风三相 · 断尘',
+    resonance3: '每第 3 次挥斩额外释出一道贯穿风弧（0.65x 伤害，可斩破符箓），移动速度 +14%'
   },
   iai: {
     id: 'iai',
@@ -154,10 +156,10 @@ export const SCHOOL_META = {
     color: '#dc4a4a',
     bgTint: 'rgba(220, 74, 74, 0.11)',
     badge: '刃',
-    resonance2Name: '收刀余韵',
-    resonance2: '居合斩击伤害 +25%，纳刀充能速度 +18%',
-    resonance3Name: '樱散刹那',
-    resonance3: '居合引爆暴击率 +35%，并向周围散射追踪樱刃'
+    resonance2Name: '居合二相 · 藏锋',
+    resonance2: '居合充能冷却缩减 18%，居合延迟爆裂伤害 +25%',
+    resonance3Name: '居合三相 · 残月',
+    resonance3: '居合穿过 2 名及以上敌人（或命中破势态首领）立即返还 1 层居合充能，并在收刀终点散射 4 枚追踪樱刃（每枚 0.32x 伤害）'
   },
   thunder: {
     id: 'thunder',
@@ -165,10 +167,10 @@ export const SCHOOL_META = {
     color: '#3b6ea8',
     bgTint: 'rgba(59, 110, 168, 0.11)',
     badge: '雷',
-    resonance2Name: '疾霆听锋',
-    resonance2: '架势伤害 +28%，招架判定窗口放宽 +10%',
-    resonance3Name: '天罚心眼',
-    resonance3: '招架成功召落双道连锁天雷，并额外返还 1 层居合'
+    resonance2Name: '鸣雷二相 · 听锋',
+    resonance2: '招架判定窗口放宽 +18%，全部架势削减 +28%',
+    resonance3Name: '鸣雷三相 · 天罚',
+    resonance3: '招架或斩返弹幕时召落双道连锁天雷（主目标 0.95x + 连锁 2 目标）；近战招架成功额外返还 1 层居合充能（1.5s 冷却）'
   },
   crimson: {
     id: 'crimson',
@@ -176,10 +178,10 @@ export const SCHOOL_META = {
     color: '#c94c7a',
     bgTint: 'rgba(201, 76, 122, 0.11)',
     badge: '绯',
-    resonance2Name: '绯露噬锋',
-    resonance2: '对带绯印敌人伤害 +22%，处决阈值额外 +5%',
-    resonance3Name: '残花永绽',
-    resonance3: '斩杀敌人爆发绯樱莲波，并回复少量气血'
+    resonance2Name: '绯樱二相 · 染绯',
+    resonance2: '暴击率 +10%，对带绯印目标伤害 +22%，低血处决阈值额外 +5%（无断命裂隙时提供 8% 杂兵斩杀线）',
+    resonance3Name: '绯樱三相 · 尽散',
+    resonance3: '击杀带绯印或流血状态敌人时爆发半径 115px 绯樱莲波（0.85x 伤害并传染 1 层绯印），同时回复 3 点气血（0.6s 冷却）'
   },
   ink: {
     id: 'ink',
@@ -187,21 +189,21 @@ export const SCHOOL_META = {
     color: '#475569',
     bgTint: 'rgba(71, 85, 105, 0.11)',
     badge: '墨',
-    resonance2Name: '泼墨成象',
-    resonance2: '墨影、飞剑与镇纸符伤害 +24%，持续时间 +25%',
-    resonance3Name: '山河绘卷',
-    resonance3: '居合与招架额外凝聚一枚墨剑，阵法内暴击率 +20%'
+    resonance2Name: '水墨二相 · 濡毫',
+    resonance2: '墨影分身、护身飞剑、墨符与太极阵持续时间 +30%，水墨系伤害 +22%',
+    resonance3Name: '水墨三相 · 泼彩',
+    resonance3: '每次释放居合时在起点生成 2 枚追敌墨符（附带 1.2s 减速），并立即刷新所有护身剑影的命中冷却'
   },
   heavy: {
     id: 'heavy',
-    name: '玄铁流',
+    name: '崩山流',
     color: '#b07b2c',
     bgTint: 'rgba(176, 123, 44, 0.11)',
     badge: '岩',
-    resonance2Name: '重锋震岳',
-    resonance2: '重斩伤害 +25%，击退与撞墙伤害 +35%',
-    resonance3Name: '不动如山',
-    resonance3: '高连击时获得白玉护体减伤，破势敌人承受双倍重斩'
+    resonance2Name: '崩山二相 · 磐石',
+    resonance2: '重斩与蓄力破甲斩伤害 +22%，每房间开战获得 15 点护盾，受击击退减半',
+    resonance3Name: '崩山三相 · 裂岳',
+    resonance3: '对破势目标的重斩暴击倍率提升至 2.0x；敌兵被击退撞击墙垣或庭院器具时承受 2.0x 崩撞伤害并眩晕 1.1s'
   }
 };
 

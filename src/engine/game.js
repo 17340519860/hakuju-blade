@@ -19,7 +19,7 @@ import {
   drawProp,
   updateProceduralGait
 } from '../render/sprites.js';
-import { createPlayer, updatePlayer } from '../gameplay/player.js';
+import { createPlayer, updatePlayer, bufferPlayerAction } from '../gameplay/player.js';
 import { ENEMY_CATALOG, updateEnemies, updateProjectiles } from '../gameplay/enemies.js';
 import { BOSS_CATALOG, updateBoss } from '../gameplay/bosses.js';
 import {
@@ -252,7 +252,7 @@ export class HakujuGame {
       : false;
     const maxTP = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
     const vw = window.innerWidth || 1280;
-    return Boolean(hasCoarse || maxTP > 0 || (vw <= 900 && ('ontouchstart' in window)));
+    return Boolean(hasCoarse || (vw <= 900 && (maxTP > 0 || ('ontouchstart' in window))));
   }
 
   _nowMs() {
@@ -292,7 +292,7 @@ export class HakujuGame {
       : false;
     const maxTP = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
     const vw = this.viewportW || window.innerWidth || 1280;
-    return Boolean(hasCoarse || maxTP > 0 || (vw <= 900 && ('ontouchstart' in window)));
+    return Boolean(hasCoarse || (vw <= 900 && (maxTP > 0 || ('ontouchstart' in window))));
   }
 
   setTouchControlsMode(mode) {
@@ -448,6 +448,8 @@ export class HakujuGame {
 
       if (this.phase !== 'playing') return;
 
+      const preset = this.save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
+
       if (key === 'j') {
         if (!e.repeat) {
           this.input.attackPressed = true;
@@ -455,18 +457,35 @@ export class HakujuGame {
           this.input.attackHeld = true;
         }
       }
-      if (code === 'Space' || key === ' ' || key === 'k') {
-        e.preventDefault();
-        if (!e.repeat) this.input.iaiPressed = true;
-      }
-      if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
-        if (!e.repeat) this.input.dashPressed = true;
+      if (preset === 'modern') {
+        if (code === 'Space' || key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) this.input.dashPressed = true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
+          if (!e.repeat) this.input.dashPressed = true;
+        }
+        if (key === 'k' || key === 'e') {
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+      } else {
+        if (code === 'Space' || key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+        if (key === 'k') {
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
+          if (!e.repeat) this.input.dashPressed = true;
+        }
       }
     };
 
     this._onKeyUp = (e) => {
       const key = (e.key || '').toLowerCase();
       const code = e.code || '';
+      const preset = this.save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
       if (key === 'w' || key === 'arrowup') this.input.up = false;
       if (key === 's' || key === 'arrowdown') this.input.down = false;
       if (key === 'a' || key === 'arrowleft') this.input.left = false;
@@ -475,7 +494,13 @@ export class HakujuGame {
         this.input.attackDown = false;
         this.input.attackHeld = false;
       }
-      if (code === 'Space') this.input.iaiPressed = false;
+      if (code === 'Space' || key === ' ') {
+        if (preset === 'modern') {
+          this.input.dashPressed = false;
+        } else {
+          this.input.iaiPressed = false;
+        }
+      }
     };
 
     this._onMouseMove = (e) => {
@@ -1149,8 +1174,32 @@ export class HakujuGame {
     // Track elapsed combat duration
     run.elapsedSec = (run.elapsedSec || 0) + dtClamped;
 
-    // HITSTOP FREEZE: freeze gameplay entities while keeping shake/flash/smear subtle glow alive
+    // HITSTOP FREEZE: sample inputs into buffer so zero presses drop during freeze frames
     if (st.hitstop > 0) {
+      const tc = this.touchControls;
+      const attackPressed = this.input.attackPressed || Boolean(tc?.attackPressed);
+      const iaiPressed = this.input.iaiPressed || Boolean(tc?.iaiPressed);
+      const dashPressed = this.input.dashPressed || Boolean(tc?.dashPressed);
+      const attackHeld = this.input.attackHeld || Boolean(tc?.attackHeld);
+
+      if (dashPressed) {
+        bufferPlayerAction(player, 'dash');
+      } else if (iaiPressed) {
+        bufferPlayerAction(player, 'iai');
+      } else if (attackPressed) {
+        bufferPlayerAction(player, 'slash');
+      }
+      if (player.isCharging && (player.chargeTimer || 0) >= 0.30 && !attackHeld) {
+        bufferPlayerAction(player, 'charge_release');
+        player.isCharging = false;
+        player.chargeTimer = 0;
+      }
+
+      this.input.attackPressed = false;
+      this.input.iaiPressed = false;
+      this.input.dashPressed = false;
+      tc?.consumeEdgeTriggers?.();
+
       st.hitstop = Math.max(0, st.hitstop - dtClamped);
       this.vfx.update(0, dtClamped, true, st.themeId);
       this._updateCamera(dtClamped, player.x, player.y);
@@ -1350,6 +1399,39 @@ export class HakujuGame {
         const p = clamp(1 - (hz.timer ?? 0) / maxT, 0, 1);
         const r = hz.radius || 76;
         const col = hz.color || '#3b6ea8';
+
+        // Subtle animated sky-indigo dashed tether linking thunder drum to casting monk
+        if (hz.kind === 'thunder' && hz.ownerId && Array.isArray(st.enemies)) {
+          let owner = null;
+          for (let j = 0; j < st.enemies.length; j++) {
+            const candidate = st.enemies[j];
+            if (candidate && !candidate.dead && candidate.id === hz.ownerId) {
+              owner = candidate;
+              break;
+            }
+          }
+          if (owner) {
+            const sx = owner.x;
+            const sy = owner.y - 16;
+            const ex = hz.x;
+            const ey = hz.y;
+            const arcLift = Math.min(72, Math.max(26, Math.hypot(ex - sx, ey - sy) * 0.22));
+            const mx = (sx + ex) * 0.5;
+            const my = (sy + ey) * 0.5 - arcLift;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(59, 110, 168, 0.56)';
+            ctx.lineWidth = 2.0;
+            ctx.setLineDash([7, 6]);
+            ctx.lineDashOffset = -this.timeSec * 36;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.quadraticCurveTo(mx, my, ex, ey);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+
         ctx.save();
         ctx.translate(hz.x, hz.y);
         ctx.fillStyle = hz.kind === 'thunder' ? 'rgba(59, 110, 168, 0.12)' : 'rgba(63, 150, 113, 0.14)';
@@ -1642,6 +1724,66 @@ export class HakujuGame {
         ctx.strokeRect(-r * 0.48, -r * 0.48, r * 0.96, r * 0.96);
       }
       ctx.restore();
+    }
+
+    this._renderThreatIndicators(ctx);
+  }
+
+  _renderThreatIndicators(ctx) {
+    const st = this.state;
+    const player = st.player;
+    if (this.phase !== 'playing' || !player || player.dead) return;
+
+    const ringR = 68;
+    const drawArrow = (ang, color) => {
+      ctx.save();
+      ctx.translate(player.x + Math.cos(ang) * ringR, player.y + Math.sin(ang) * ringR);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.0;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, -6.5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const enemies = Array.isArray(st.enemies) ? st.enemies : [];
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.type !== 'lancer') continue;
+      if (e.state !== 'windup' && e.state !== 'charge') continue;
+      const d = dist(player.x, player.y, e.x, e.y);
+      if (d <= 270) continue;
+      drawArrow(angleTo(player.x, player.y, e.x, e.y), '#dc4a4a');
+    }
+
+    const projectiles = Array.isArray(st.projectiles) ? st.projectiles : [];
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p || p.dead || p.fromPlayer) continue;
+      const d = dist(player.x, player.y, p.x, p.y);
+      if (d <= 270) continue;
+      const vx = p.vx || 0;
+      const vy = p.vy || 0;
+      const speed = Math.hypot(vx, vy);
+      if (speed <= 60) continue;
+      const toPx = (player.x - p.x) / d;
+      const toPy = (player.y - p.y) / d;
+      const dot = (vx / speed) * toPx + (vy / speed) * toPy;
+      if (dot <= 0.35) continue;
+      if ((d - 90) / speed > 0.65) continue;
+
+      const pKind = p.kind || p.type || '';
+      const isReflectable = pKind === 'talisman' || pKind === 'feather' || pKind === 'mirror_shard' || pKind === 'petal';
+      drawArrow(angleTo(player.x, player.y, p.x, p.y), isReflectable ? '#3b6ea8' : '#dc4a4a');
     }
   }
 

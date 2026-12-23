@@ -45,7 +45,7 @@ const UI_NODE_META = {
   boss: { glyph: '首', label: '幕主' }
 };
 
-const UI_MAP_COL_LABELS = ['启程', '初阵', '分途', '绝境', '天阙'];
+const UI_MAP_COL_LABELS = ['启程', '初岔', '演武', '中庭', '恶战', '前夜', '天阙'];
 
 const UI_SPRITE_SLOTS = [
   { key: 'playerBodyPng', label: '剑士本体', group: '主角', glyph: '侍' },
@@ -256,6 +256,45 @@ function uiFormatDuration(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function uiGetKeybindPreset(save) {
+  return save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
+}
+
+function uiRenderTitleHintHtml(preset) {
+  if (preset === 'classic') {
+    return '<span class="hk-kbd">WASD</span> 移动 <span class="hk-kbd">左键/J</span> 斩击 <span class="hk-kbd">右键/Space/K</span> 居合 <span class="hk-kbd">Shift/L</span> 疾步';
+  }
+  return '<span class="hk-kbd">WASD</span> 移动 <span class="hk-kbd">左键/J</span> 斩击 <span class="hk-kbd">右键/K/E</span> 居合 <span class="hk-kbd">Space/Shift/L</span> 疾步';
+}
+
+function uiRenderHudHintHtml(preset) {
+  if (preset === 'classic') {
+    return '<span class="hk-kbd">左键</span> 斩击 <span class="hk-kbd">右键/Space</span> 居合 <span class="hk-kbd">Shift</span> 疾步';
+  }
+  return '<span class="hk-kbd">左键</span> 斩击 <span class="hk-kbd">右键/K/E</span> 居合 <span class="hk-kbd">Space/Shift</span> 疾步';
+}
+
+function uiRenderPauseLegendHtml(preset) {
+  if (preset === 'classic') {
+    return (
+      '<div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位（经典原版）</strong></div>' +
+      '<div><span class="hk-kbd">WASD</span> / 方向键：移动</div>' +
+      '<div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 长按蓄力重斩 · 弹反红圈</div>' +
+      '<div><span class="hk-kbd">右键</span> / <span class="hk-kbd">Space</span> / <span class="hk-kbd">K</span>：无敌居合穿刺 · 收刀迟爆</div>' +
+      '<div><span class="hk-kbd">Shift</span> / <span class="hk-kbd">L</span>：疾步闪避（擦弹触发子弹时间）</div>' +
+      '<div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>'
+    );
+  }
+  return (
+    '<div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位（现代标准）</strong></div>' +
+    '<div><span class="hk-kbd">WASD</span> / 方向键：移动</div>' +
+    '<div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 长按蓄力重斩 · 弹反红圈</div>' +
+    '<div><span class="hk-kbd">右键</span> / <span class="hk-kbd">K</span> / <span class="hk-kbd">E</span>：无敌居合穿刺 · 收刀迟爆</div>' +
+    '<div><span class="hk-kbd">Space</span> / <span class="hk-kbd">Shift</span> / <span class="hk-kbd">L</span>：疾步闪避（擦弹触发子弹时间）</div>' +
+    '<div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>'
+  );
+}
+
 export class UIManager {
   constructor(rootEl, game) {
     this.rootEl = rootEl;
@@ -455,7 +494,7 @@ export class UIManager {
       discoveredRelics: [],
       defeatedEnemies: {},
       stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto' }
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' }
     };
   }
 
@@ -649,10 +688,7 @@ export class UIManager {
             <span>佩刀 ${unlockedCount}/${WEAPONS.length}</span>
           </div>
           <div class="hk-title-hint-pill hk-title-hints hk-glass-soft">
-            <span class="hk-kbd">WASD</span> 移动
-            <span class="hk-kbd">左键/J</span> 斩击
-            <span class="hk-kbd">右键/Space</span> 居合
-            <span class="hk-kbd">Shift</span> 疾步
+            ${uiRenderTitleHintHtml(uiGetKeybindPreset(save))}
           </div>
           <div class="hk-title-hint-pill hk-title-touch-hint hk-glass-soft">
             左手滑动移步 · 右下轻点斩击 / 居合 / 疾步
@@ -873,16 +909,16 @@ export class UIManager {
     const nodes = uiNormalizeMapNodes(mapRaw);
     const currentNodeId = this.currentPayload?.currentNodeId ?? run?.currentNodeId ?? null;
 
-    // Group nodes by column (0..4) to compute clean SVG coordinates
-    const byCol = [[], [], [], [], []];
+    // Group nodes by column (0..6) to compute clean SVG coordinates
+    const byCol = [[], [], [], [], [], [], []];
     for (const node of nodes) {
-      const c = uiClamp(node.col ?? 0, 0, 4);
+      const c = uiClamp(node.col ?? 0, 0, 6);
       byCol[c].push(node);
     }
 
     const posMap = new Map();
-    const colX = [10, 30, 50, 70, 90];
-    for (let c = 0; c < 5; c++) {
+    const colX = [7, 21.3, 35.6, 50, 64.4, 78.7, 93];
+    for (let c = 0; c < 7; c++) {
       const list = byCol[c].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
       const count = list.length;
       list.forEach((node, idx) => {
@@ -920,9 +956,9 @@ export class UIManager {
         const target = nodeMap.get(nid);
         const p2 = posMap.get(nid);
         if (!target || !p2) continue;
-        const x1 = p1.x * 10;
+        const x1 = p1.x * 12;
         const y1 = p1.y * 4.6;
-        const x2 = p2.x * 10;
+        const x2 = p2.x * 12;
         const y2 = p2.y * 4.6;
         const cx = (x1 + x2) / 2;
 
@@ -1045,7 +1081,7 @@ export class UIManager {
                   <div class="hk-map-col-labels">
                     ${UI_MAP_COL_LABELS.map((lbl) => `<span>${lbl}</span>`).join('')}
                   </div>
-                  <svg class="hk-map-svg" viewBox="0 0 1000 460" preserveAspectRatio="none">${svgEdges}</svg>
+                  <svg class="hk-map-svg" viewBox="0 0 1200 460" preserveAspectRatio="none">${svgEdges}</svg>
                   <div class="hk-map-nodes-layer">${nodesHtml}</div>
                 </div>
               </div>
@@ -1132,8 +1168,8 @@ export class UIManager {
             <div class="hk-bar-track is-thin" id="hud-shield-row" style="display:none;">
               <div class="hk-bar-fill is-shield-track" id="hud-shield-fill" style="width:0%"></div>
             </div>
-            <div class="hk-iai-row">
-              <span class="hk-iai-label">居合气槽</span>
+            <div class="hk-iai-row" id="hud-iai-row">
+              <span class="hk-iai-label" id="hud-iai-label">居合气槽</span>
               <div class="hk-iai-orbs" id="hud-iai-orbs"></div>
             </div>
             <div class="hk-intent-row" id="hud-intent-row" style="display:none;">
@@ -1217,9 +1253,7 @@ export class UIManager {
 
         <div class="hk-hud-bottom-right">
           <div class="hk-hud-controls-hint hk-glass-soft" id="hud-controls-hint">
-            <span class="hk-kbd">左键</span> 斩击
-            <span class="hk-kbd">右键/Space</span> 居合
-            <span class="hk-kbd">Shift</span> 疾步
+            ${uiRenderHudHintHtml(uiGetKeybindPreset(this._getSave()))}
           </div>
         </div>
       </div>
@@ -1234,6 +1268,8 @@ export class UIManager {
       shieldOverlay: this.screenLayer.querySelector('#hud-shield-overlay'),
       shieldRow: this.screenLayer.querySelector('#hud-shield-row'),
       shieldFill: this.screenLayer.querySelector('#hud-shield-fill'),
+      iaiRow: this.screenLayer.querySelector('#hud-iai-row'),
+      iaiLabel: this.screenLayer.querySelector('#hud-iai-label'),
       iaiOrbs: this.screenLayer.querySelector('#hud-iai-orbs'),
       intentRow: this.screenLayer.querySelector('#hud-intent-row'),
       intentText: this.screenLayer.querySelector('#hud-intent-text'),
@@ -1392,18 +1428,29 @@ export class UIManager {
       }
     }
 
-    // Iai Charge Orbs
+    // Iai Charge Orbs & Murasame free chain highlight
     const maxCharges = Math.max(1, player.iaiMaxCharges ?? weapon?.stats?.iaiMaxCharges ?? 1);
     const charges = uiClamp(player.iaiCharges ?? maxCharges, 0, maxCharges);
     const cdTotal = Math.max(0.01, player.iaiCooldown ?? weapon?.stats?.iaiCooldown ?? 3.6);
     const cdTimer = Math.max(0, player.iaiCooldownTimer ?? 0);
     const frac = charges < maxCharges ? uiClamp(1 - cdTimer / cdTotal, 0, 1) : 0;
+    const iaiChainReady = (weapon?.stats?.iaiMultiDash || 1) >= 2
+      && (player.iaiChainWindow || 0) > 0
+      && (player.iaiChainCount || 0) < (weapon?.stats?.iaiMultiDash || 1);
 
     if (cache.maxCharges !== maxCharges) {
       cache.maxCharges = maxCharges;
       refs.iaiOrbs.innerHTML = Array.from({ length: maxCharges })
         .map(() => '<div class="hk-iai-orb"><div class="hk-iai-orb-fill"></div></div>')
         .join('');
+    }
+    if (cache.iaiChainReady !== iaiChainReady) {
+      cache.iaiChainReady = iaiChainReady;
+      refs.iaiRow?.classList.toggle('is-chain-ready', iaiChainReady);
+      refs.iaiOrbs?.classList.toggle('is-chain-ready', iaiChainReady);
+      if (refs.iaiLabel) {
+        refs.iaiLabel.textContent = iaiChainReady ? '折返就绪' : '居合气槽';
+      }
     }
     const orbEls = refs.iaiOrbs.children;
     for (let i = 0; i < orbEls.length; i++) {
@@ -1416,19 +1463,25 @@ export class UIManager {
         if (orb.classList.contains('is-ready')) orb.classList.remove('is-ready');
         fill.style.width = i === charges ? `${Math.round(frac * 100)}%` : '0%';
       }
+      if (orb.classList.contains('is-chain-ready') !== iaiChainReady) {
+        orb.classList.toggle('is-chain-ready', iaiChainReady);
+      }
     }
 
     // Mumei Sword Intent Gauge
     const showIntent = Boolean(weapon?.stats?.chargeIai || (player.swordIntent ?? 0) > 0);
     const intentMax = player.maxSwordIntent ?? 5;
-    const intentVal = uiClamp(Math.floor(player.swordIntent ?? 0), 0, intentMax);
-    const intentKey = `${showIntent}:${intentVal}/${intentMax}`;
+    const intentRaw = uiClamp(Number(player.swordIntent ?? 0), 0, intentMax);
+    const intentRounded = Math.round(intentRaw * 2) / 2;
+    const intentDisplay = Number.isInteger(intentRounded) ? String(intentRounded) : intentRounded.toFixed(1);
+    const intentReady = intentRaw >= intentMax;
+    const intentKey = `${showIntent}:${intentDisplay}/${intentMax}:${intentReady}`;
     if (cache.intentKey !== intentKey) {
       cache.intentKey = intentKey;
       refs.intentRow.style.display = showIntent ? '' : 'none';
       if (showIntent) {
-        refs.intentText.textContent = `${intentVal} / ${intentMax}`;
-        refs.intentFill.style.width = `${(intentVal / intentMax) * 100}%`;
+        refs.intentText.textContent = intentReady ? `${intentDisplay} / ${intentMax} · 断空就绪` : `${intentDisplay} / ${intentMax}`;
+        refs.intentFill.style.width = `${uiClamp((intentRaw / Math.max(1, intentMax)) * 100, 0, 100)}%`;
       }
     }
 
@@ -1470,6 +1523,12 @@ export class UIManager {
       refs.hud?.classList.toggle('is-dojo-mode', mode === 'dojo');
       refs.dojoBar.style.display = mode === 'dojo' ? 'flex' : 'none';
       refs.hints.style.display = (mode !== 'dojo' && save.settings?.showHints !== false) ? '' : 'none';
+    }
+
+    const kbPreset = uiGetKeybindPreset(save);
+    if (cache.keybindPreset !== kbPreset) {
+      cache.keybindPreset = kbPreset;
+      refs.hints.innerHTML = uiRenderHudHintHtml(kbPreset);
     }
 
     // Mute button icon
@@ -1599,7 +1658,7 @@ export class UIManager {
     if (this.game?.runManager?.rerollPerks) {
       const res = this.game.runManager.rerollPerks();
       if (res === false || (res && res.ok === false)) {
-        this.showToast(res?.reason || '纹银不足，无法重随', 'vermilion');
+        this.showToast(res?.reason || '逆命重铸次数已用尽', 'vermilion');
       }
     } else if (this.game?.rerollPerks) {
       this.game.rerollPerks();
@@ -1611,9 +1670,9 @@ export class UIManager {
     const run = this._getRun();
     const choices = this._getDraftChoices(this.currentPayload);
     const schoolCounts = uiSafeSchoolCounts(run);
-    const rerollCost = this.currentPayload?.rerollCost ?? run?.perkRerollCost ?? 45;
+    const rerollsLeft = run ? ((run.rerollsLeft ?? 0) + (run.freeRerolls ?? 0)) : (this.currentPayload?.rerollsLeft ?? 0);
     const silver = run?.silver ?? 0;
-    const canReroll = silver >= rerollCost && (this.currentPayload?.allowReroll !== false);
+    const canReroll = rerollsLeft > 0 && (this.currentPayload?.allowReroll !== false);
     const isDojo = run?.mode === 'dojo';
 
     const cardsHtml = choices.map((entry, idx) => {
@@ -1708,7 +1767,7 @@ export class UIManager {
             <div class="hk-row">
               ${isDojo
                 ? '<button class="hk-btn hk-btn-ghost" data-action="close-draft">返回道场</button>'
-                : `<button class="hk-btn" data-action="reroll-perks" ${canReroll ? '' : 'disabled'}>重随 (${rerollCost} 银)</button>`
+                : `<button class="hk-btn" data-action="reroll-perks" ${canReroll ? '' : 'disabled'}>逆命重铸 (剩余 ${rerollsLeft} 次)</button>`
               }
               ${choices.length === 0
                 ? '<button class="hk-btn hk-btn-primary" data-action="close-draft">继续</button>'
@@ -1913,6 +1972,25 @@ export class UIManager {
       `
       : '';
 
+    const token = inv.rerollTokenItem;
+    const tokenHtml = token
+      ? `
+        <div class="hk-shop-item ${token.sold || token.bought ? 'is-sold' : ''}">
+          <div class="hk-row">
+            <div class="hk-seal is-sm is-indigo">签</div>
+            <div>
+              <strong class="hk-serif">${uiEscapeHtml(token.name || '逆命签')}</strong>
+              <div class="hk-muted" style="font-size:0.82em;">${uiEscapeHtml(token.summary || `心法重铸次数 +${token.rerollGain || 1}`)}</div>
+            </div>
+          </div>
+          <button class="hk-btn hk-btn-sm" data-shop-cat="rerollToken" data-shop-idx="0" ${(!token.sold && !token.bought && silver >= (token.cost ?? 45)) ? '' : 'disabled'}>
+            ${(token.sold || token.bought) ? '已购罄' : `${token.cost ?? 45} 纹银购入`}
+          </button>
+        </div>
+      `
+      : '';
+
+    const suppliesHtml = healHtml + tokenHtml;
     const rerollCost = inv.rerollCost ?? 35;
 
     this.screenLayer.innerHTML = `
@@ -1931,7 +2009,7 @@ export class UIManager {
           <div class="hk-modal-body">
             ${perksHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">心法秘卷</div><div class="hk-shop-grid">${perksHtml}</div></div>` : ''}
             ${relicsHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">传世遗物</div><div class="hk-shop-grid">${relicsHtml}</div></div>` : ''}
-            ${healHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">行旅补给</div><div class="hk-shop-grid">${healHtml}</div></div>` : ''}
+            ${suppliesHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">行旅补给</div><div class="hk-shop-grid">${suppliesHtml}</div></div>` : ''}
           </div>
           <div class="hk-modal-footer">
             <button class="hk-btn" data-action="shop-reroll" ${(this.game?.runManager?.rerollShop && silver >= rerollCost) ? '' : 'disabled'} style="${this.game?.runManager?.rerollShop ? '' : 'display:none;'}">
@@ -2095,6 +2173,14 @@ export class UIManager {
         .map((_, idx) => `<span class="hk-level-pip ${idx < curLv ? 'is-active' : ''}"></span>`)
         .join('');
 
+      const preview = typeof up.effectText === 'function'
+        ? (curLv === 0
+            ? `下一级：${up.effectText(1)}`
+            : (isMax
+                ? `当前：${up.effectText(curLv)}`
+                : `当前：${up.effectText(curLv)} → 下一级：${up.effectText(curLv + 1)}`))
+        : '';
+
       return `
         <div class="hk-stele-card hk-sheen">
           <div class="hk-row" style="justify-content:space-between;">
@@ -2108,7 +2194,8 @@ export class UIManager {
             ${isMax ? '<span class="hk-tag is-jade">已圆满</span>' : ''}
           </div>
           <div class="hk-level-pips">${pips}</div>
-          <div class="hk-muted" style="font-size:0.86em;line-height:1.55;">${uiEscapeHtml(up.desc || up.description || up.effectText || '')}</div>
+          <div class="hk-muted" style="font-size:0.86em;line-height:1.55;">${uiEscapeHtml(up.summary || '')}</div>
+          ${preview ? `<div class="hk-stele-preview">${uiEscapeHtml(preview)}</div>` : ''}
           <div style="margin-top:auto;">
             <button class="hk-btn ${canBuy ? 'hk-btn-indigo' : ''} hk-btn-sm" style="width:100%;" data-buy-stele="${uiEscapeHtml(up.id)}" ${canBuy ? '' : 'disabled'}>
               ${isMax ? '修为已满' : `凝炼 (${cost} 玉魂)`}
@@ -2353,8 +2440,9 @@ export class UIManager {
    * ========================================================= */
   _renderPause() {
     const save = this._getSave();
-    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto' };
+    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' };
     const touchMode = settings.touchControlsMode || 'auto';
+    const keybindPreset = settings.keybindPreset === 'classic' ? 'classic' : 'modern';
     const fromTitle = this.pauseOrigin === 'title';
 
     const slotsHtml = UI_SPRITE_SLOTS.map((slot) => {
@@ -2428,13 +2516,15 @@ export class UIManager {
                     <button type="button" class="hk-seg-btn ${touchMode === 'off' ? 'is-active' : ''}" data-touch-mode="off" aria-pressed="${touchMode === 'off' ? 'true' : 'false'}">关闭</button>
                   </div>
                 </div>
-                <div style="padding-top:6px;border-top:1px solid rgba(30,41,59,0.08);font-size:0.84em;color:var(--ink-muted);line-height:1.8;">
-                  <div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位</strong></div>
-                  <div><span class="hk-kbd">WASD</span> / 方向键：移动</div>
-                  <div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 弹反红圈 · 斩开符咒</div>
-                  <div><span class="hk-kbd">右键</span> / <span class="hk-kbd">Space</span>：无敌居合穿刺 · 收刀迟爆</div>
-                  <div><span class="hk-kbd">Shift</span>：疾步闪避（擦弹触发子弹时间）</div>
-                  <div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>
+                <div class="hk-touch-setting-row">
+                  <span>操刀键位预设</span>
+                  <div class="hk-segmented is-two" role="group" aria-label="操刀键位预设">
+                    <button type="button" class="hk-seg-btn ${keybindPreset === 'modern' ? 'is-active' : ''}" data-keybind-preset="modern" aria-pressed="${keybindPreset === 'modern' ? 'true' : 'false'}">现代标准 (Space 闪避)</button>
+                    <button type="button" class="hk-seg-btn ${keybindPreset === 'classic' ? 'is-active' : ''}" data-keybind-preset="classic" aria-pressed="${keybindPreset === 'classic' ? 'true' : 'false'}">经典原版 (Space 居合)</button>
+                  </div>
+                </div>
+                <div id="pause-keybind-legend" style="padding-top:6px;border-top:1px solid rgba(30,41,59,0.08);font-size:0.84em;color:var(--ink-muted);line-height:1.8;">
+                  ${uiRenderPauseLegendHtml(keybindPreset)}
                 </div>
               </div>
               <div class="hk-settings-panel">
@@ -2522,6 +2612,30 @@ export class UIManager {
         });
         applySettings();
         this.game?.setTouchControlsMode?.(nextMode);
+      });
+    });
+
+    const keybindBtns = this.screenLayer.querySelectorAll('[data-keybind-preset]');
+    const legendEl = this.screenLayer.querySelector('#pause-keybind-legend');
+    keybindBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPreset = btn.dataset.keybindPreset;
+        if (nextPreset !== 'modern' && nextPreset !== 'classic') return;
+        this._playUiClick();
+        settings.keybindPreset = nextPreset;
+        keybindBtns.forEach((el) => {
+          const isActive = el.dataset.keybindPreset === nextPreset;
+          el.classList.toggle('is-active', isActive);
+          el.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+        if (legendEl) {
+          legendEl.innerHTML = uiRenderPauseLegendHtml(nextPreset);
+        }
+        this._hudCache.keybindPreset = null;
+        if (this._hudRefs?.hints) {
+          this._hudRefs.hints.innerHTML = uiRenderHudHintHtml(nextPreset);
+        }
+        applySettings();
       });
     });
 

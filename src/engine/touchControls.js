@@ -27,6 +27,26 @@ function safeVibrate(ms) {
   }
 }
 
+function isFreeOrExecIaiAvailable(player, state) {
+  if (!player) return false;
+  const multiDash = player.weapon?.stats?.iaiMultiDash || 1;
+  const chainReady = multiDash >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < multiDash;
+  if (chainReady) return true;
+  const enemies = Array.isArray(state?.enemies) ? state.enemies : [];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || e.dead) continue;
+    if (((e.postureBrokenTimer || 0) > 0 || e.postureBroken) && Math.hypot(e.x - player.x, e.y - player.y) <= 200) {
+      return true;
+    }
+  }
+  const boss = state?.boss;
+  if (boss && !boss.dead && ((boss.postureBrokenTimer || 0) > 0 || boss.postureBroken) && Math.hypot(boss.x - player.x, boss.y - player.y) <= 200) {
+    return true;
+  }
+  return false;
+}
+
 function createRingSvg() {
   const tpl = document.createElement('template');
   tpl.innerHTML = `<svg class="hk-touch-ring-svg" viewBox="0 0 64 64" aria-hidden="true"><circle class="hk-touch-ring-bg" cx="32" cy="32" r="${RING_RADIUS}"></circle><circle class="hk-touch-ring-progress" cx="32" cy="32" r="${RING_RADIUS}" style="stroke-dasharray:${RING_CIRCUMFERENCE.toFixed(2)};stroke-dashoffset:0"></circle></svg>`;
@@ -86,6 +106,7 @@ export class TouchControls {
       visible: null,
       iaiCharges: null,
       iaiDisabled: null,
+      iaiChainReady: null,
       iaiDashOffset: null,
       dashDisabled: null,
       dashDashOffset: null
@@ -148,7 +169,7 @@ export class TouchControls {
 
     const slashSub = document.createElement('span');
     slashSub.className = 'hk-touch-btn-sub';
-    slashSub.textContent = '连击';
+    slashSub.textContent = '斩/蓄';
 
     slashBtn.appendChild(slashAim);
     slashBtn.appendChild(slashLabel);
@@ -470,8 +491,10 @@ export class TouchControls {
       };
       this._iaiBtn.classList.add('is-pressed');
 
-      const player = this.game?.state?.player;
-      const hasCharge = !player || (player.iaiCharges || 0) > 0;
+      const st = this.game?.state;
+      const player = st?.player;
+      const hasFreeOrExec = isFreeOrExecIaiAvailable(player, st);
+      const hasCharge = !player || (player.iaiCharges || 0) > 0 || hasFreeOrExec;
       if (hasCharge) {
         // Zero-lag instant cast on pointerdown for responsive counters
         this.iaiPressed = true;
@@ -651,10 +674,11 @@ export class TouchControls {
     const player = state?.player || this.game?.state?.player || null;
     if (!player) return;
 
-    // Iai button charge badge, disabled state, and cooldown ring
+    // Iai button charge badge, disabled state, chain/exec highlight, and cooldown ring
     const charges = Math.max(0, Math.floor(player.iaiCharges ?? 0));
     const maxCharges = Math.max(1, Math.floor(player.iaiMaxCharges ?? 1));
-    const iaiDisabled = charges <= 0;
+    const chainReady = isFreeOrExecIaiAvailable(player, state || this.game?.state);
+    const iaiDisabled = charges <= 0 && !chainReady;
 
     let iaiProgress = 1;
     if (charges < maxCharges) {
@@ -671,6 +695,10 @@ export class TouchControls {
     if (this._visCache.iaiDisabled !== iaiDisabled && this._iaiBtn) {
       this._visCache.iaiDisabled = iaiDisabled;
       this._iaiBtn.classList.toggle('is-disabled', iaiDisabled);
+    }
+    if (this._visCache.iaiChainReady !== chainReady && this._iaiBtn) {
+      this._visCache.iaiChainReady = chainReady;
+      this._iaiBtn.classList.toggle('is-chain-ready', chainReady);
     }
     if (this._visCache.iaiDashOffset !== iaiDashOffset && this._iaiRingProgress) {
       this._visCache.iaiDashOffset = iaiDashOffset;

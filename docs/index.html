@@ -231,6 +231,17 @@ input:focus-visible {
   50% { opacity: 0.78; filter: saturate(1.35) brightness(1.06); }
 }
 
+@keyframes hk-chain-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(214, 69, 69, 0.32), 0 0 12px rgba(51, 102, 153, 0.44);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(214, 69, 69, 0.14), 0 0 20px rgba(51, 102, 153, 0.62);
+    transform: scale(1.04);
+  }
+}
+
 @keyframes hk-banner-in {
   0% { opacity: 0; transform: translate(-50%, -14px) scale(0.96); }
   15% { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -286,9 +297,9 @@ input:focus-visible {
   border-radius: var(--radius-xl);
   padding: clamp(20px, 2.2vw, 30px);
   background:
-    radial-gradient(ellipse at 12% 0%, rgba(255, 244, 246, 0.72), transparent 52%),
-    radial-gradient(ellipse at 92% 100%, rgba(232, 243, 248, 0.65), transparent 48%),
-    var(--glass-strong);
+    radial-gradient(ellipse at 12% 0%, rgba(255, 244, 246, 0.78), transparent 52%),
+    radial-gradient(ellipse at 92% 100%, rgba(232, 243, 248, 0.72), transparent 48%),
+    linear-gradient(180deg, rgba(252, 250, 246, 0.94), rgba(248, 245, 240, 0.92));
   backdrop-filter: blur(24px) saturate(1.32);
   -webkit-backdrop-filter: blur(24px) saturate(1.32);
   border: 1px solid var(--border-light);
@@ -926,6 +937,20 @@ input:focus-visible {
   background: linear-gradient(90deg, #74b0e0, #2e679c);
 }
 
+.hk-iai-row.is-chain-ready .hk-iai-label {
+  color: var(--vermilion);
+  font-weight: 700;
+}
+
+.hk-iai-orb.is-chain-ready {
+  border-color: rgba(214, 69, 69, 0.72);
+  animation: hk-chain-pulse 0.85s ease-in-out infinite;
+}
+
+.hk-iai-orb.is-chain-ready .hk-iai-orb-fill {
+  background: linear-gradient(90deg, #d64545 0%, #3b6ea8 100%);
+}
+
 .hk-intent-row {
   display: flex;
   flex-direction: column;
@@ -1427,7 +1452,7 @@ input:focus-visible {
   left: 0;
   right: 0;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   text-align: center;
   font-size: 0.78em;
   font-weight: 600;
@@ -1454,14 +1479,14 @@ input:focus-visible {
 
 .hk-map-node-btn {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.92);
   border: 2px solid rgba(30, 41, 59, 0.18);
@@ -1471,9 +1496,9 @@ input:focus-visible {
 }
 
 .hk-map-node.is-boss .hk-map-node-btn {
-  width: 66px;
-  height: 66px;
-  font-size: 26px;
+  width: 60px;
+  height: 60px;
+  font-size: 24px;
 }
 
 .hk-map-node.is-reachable .hk-map-node-btn {
@@ -1906,6 +1931,18 @@ input:focus-visible {
   background: linear-gradient(90deg, #4db393, #2c7a62);
 }
 
+.hk-stele-preview {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(44, 122, 98, 0.08);
+  border: 1px solid rgba(44, 122, 98, 0.18);
+  color: var(--jade);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Codex / Bestiary ---------- */
 
 .hk-tabs {
@@ -2012,6 +2049,10 @@ input:focus-visible {
   border-radius: var(--radius-pill);
   background: rgba(30, 41, 59, 0.06);
   border: 1px solid rgba(30, 41, 59, 0.08);
+}
+
+.hk-segmented.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .hk-seg-btn {
@@ -2578,6 +2619,22 @@ input:focus-visible {
   border-color: rgba(51, 102, 153, 0.68);
 }
 
+.hk-touch-btn-iai.is-chain-ready {
+  background: linear-gradient(150deg, rgba(255, 244, 242, 0.88) 0%, rgba(226, 239, 252, 0.82) 100%);
+  border-color: rgba(214, 69, 69, 0.72);
+  opacity: 1;
+  filter: none;
+  animation: hk-chain-pulse 0.85s ease-in-out infinite;
+}
+
+.hk-touch-btn-iai.is-chain-ready .hk-touch-btn-label {
+  color: var(--vermilion);
+}
+
+.hk-touch-btn-iai.is-chain-ready .hk-touch-ring-progress {
+  stroke: var(--vermilion);
+}
+
 .hk-touch-btn-iai .hk-touch-btn-label {
   font-size: 16px;
   color: var(--indigo);
@@ -2830,6 +2887,14 @@ body.hk-touch-active .hk-hud.is-dojo-mode .hk-boss-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hk-summary-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hk-map-canvas-wrap {
+    overflow-x: auto;
+    overflow-y: hidden;
+    touch-action: pan-x pan-y;
+  }
+  .hk-map-canvas-inner {
+    min-width: 740px;
+  }
 }
 
 @media (max-width: 859px) {
@@ -3113,7 +3178,7 @@ body.hk-touch-active .hk-hud.is-dojo-mode .hk-boss-bar {
   }
 
   .hk-map-canvas-inner {
-    min-width: 580px;
+    min-width: 740px;
     min-height: 290px;
   }
 
@@ -3645,13 +3710,15 @@ const COMBAT_PHYSICS = {
   SPLIT_OFFSET_LIGHT: 8.5,
   SPLIT_OFFSET_HEAVY: 11.0,
   SPLIT_DECAY_DUR: 0.19,
-  IAI_SHEATHE_DELAY: 0.22,
-  IAI_STAGGER_STEP: 0.045,
+  IAI_SHEATHE_DELAY: 0.18,
+  IAI_STAGGER_STEP: 0.04,
   IAI_HIT_RADIUS_PAD: 34,
-  INPUT_BUFFER_SEC: 0.13,
+  INPUT_BUFFER_SEC: 0.18,
   COMBO_RESET_SEC: 0.62,
   PARRY_WINDOW_MIN: 0.56,
   PARRY_WINDOW_MAX: 1.04,
+  PARRY_ACTIVE_GRACE_SEC: 0.14,
+  PLAYER_PARRY_FRAMES_SEC: 0.12,
   POSTURE_BREAK_STUN: 2.8
 };
 
@@ -3761,10 +3828,10 @@ const SCHOOL_META = {
     color: '#2e8b7d',
     bgTint: 'rgba(46, 139, 125, 0.11)',
     badge: '风',
-    resonance2Name: '朔风连袂',
-    resonance2: '斩击与挥风气浪伤害 +18%，攻击速度 +10%',
-    resonance3Name: '断风无迹',
-    resonance3: '每第 3 击额外释出一道贯穿风刃，并提升移速 16%'
+    resonance2Name: '疾风二相 · 追岚',
+    resonance2: '挥斩垫步与刃风范围 +18%，攻击速度 +10%',
+    resonance3Name: '疾风三相 · 断尘',
+    resonance3: '每第 3 次挥斩额外释出一道贯穿风弧（0.65x 伤害，可斩破符箓），移动速度 +14%'
   },
   iai: {
     id: 'iai',
@@ -3772,10 +3839,10 @@ const SCHOOL_META = {
     color: '#dc4a4a',
     bgTint: 'rgba(220, 74, 74, 0.11)',
     badge: '刃',
-    resonance2Name: '收刀余韵',
-    resonance2: '居合斩击伤害 +25%，纳刀充能速度 +18%',
-    resonance3Name: '樱散刹那',
-    resonance3: '居合引爆暴击率 +35%，并向周围散射追踪樱刃'
+    resonance2Name: '居合二相 · 藏锋',
+    resonance2: '居合充能冷却缩减 18%，居合延迟爆裂伤害 +25%',
+    resonance3Name: '居合三相 · 残月',
+    resonance3: '居合穿过 2 名及以上敌人（或命中破势态首领）立即返还 1 层居合充能，并在收刀终点散射 4 枚追踪樱刃（每枚 0.32x 伤害）'
   },
   thunder: {
     id: 'thunder',
@@ -3783,10 +3850,10 @@ const SCHOOL_META = {
     color: '#3b6ea8',
     bgTint: 'rgba(59, 110, 168, 0.11)',
     badge: '雷',
-    resonance2Name: '疾霆听锋',
-    resonance2: '架势伤害 +28%，招架判定窗口放宽 +10%',
-    resonance3Name: '天罚心眼',
-    resonance3: '招架成功召落双道连锁天雷，并额外返还 1 层居合'
+    resonance2Name: '鸣雷二相 · 听锋',
+    resonance2: '招架判定窗口放宽 +18%，全部架势削减 +28%',
+    resonance3Name: '鸣雷三相 · 天罚',
+    resonance3: '招架或斩返弹幕时召落双道连锁天雷（主目标 0.95x + 连锁 2 目标）；近战招架成功额外返还 1 层居合充能（1.5s 冷却）'
   },
   crimson: {
     id: 'crimson',
@@ -3794,10 +3861,10 @@ const SCHOOL_META = {
     color: '#c94c7a',
     bgTint: 'rgba(201, 76, 122, 0.11)',
     badge: '绯',
-    resonance2Name: '绯露噬锋',
-    resonance2: '对带绯印敌人伤害 +22%，处决阈值额外 +5%',
-    resonance3Name: '残花永绽',
-    resonance3: '斩杀敌人爆发绯樱莲波，并回复少量气血'
+    resonance2Name: '绯樱二相 · 染绯',
+    resonance2: '暴击率 +10%，对带绯印目标伤害 +22%，低血处决阈值额外 +5%（无断命裂隙时提供 8% 杂兵斩杀线）',
+    resonance3Name: '绯樱三相 · 尽散',
+    resonance3: '击杀带绯印或流血状态敌人时爆发半径 115px 绯樱莲波（0.85x 伤害并传染 1 层绯印），同时回复 3 点气血（0.6s 冷却）'
   },
   ink: {
     id: 'ink',
@@ -3805,21 +3872,21 @@ const SCHOOL_META = {
     color: '#475569',
     bgTint: 'rgba(71, 85, 105, 0.11)',
     badge: '墨',
-    resonance2Name: '泼墨成象',
-    resonance2: '墨影、飞剑与镇纸符伤害 +24%，持续时间 +25%',
-    resonance3Name: '山河绘卷',
-    resonance3: '居合与招架额外凝聚一枚墨剑，阵法内暴击率 +20%'
+    resonance2Name: '水墨二相 · 濡毫',
+    resonance2: '墨影分身、护身飞剑、墨符与太极阵持续时间 +30%，水墨系伤害 +22%',
+    resonance3Name: '水墨三相 · 泼彩',
+    resonance3: '每次释放居合时在起点生成 2 枚追敌墨符（附带 1.2s 减速），并立即刷新所有护身剑影的命中冷却'
   },
   heavy: {
     id: 'heavy',
-    name: '玄铁流',
+    name: '崩山流',
     color: '#b07b2c',
     bgTint: 'rgba(176, 123, 44, 0.11)',
     badge: '岩',
-    resonance2Name: '重锋震岳',
-    resonance2: '重斩伤害 +25%，击退与撞墙伤害 +35%',
-    resonance3Name: '不动如山',
-    resonance3: '高连击时获得白玉护体减伤，破势敌人承受双倍重斩'
+    resonance2Name: '崩山二相 · 磐石',
+    resonance2: '重斩与蓄力破甲斩伤害 +22%，每房间开战获得 15 点护盾，受击击退减半',
+    resonance3Name: '崩山三相 · 裂岳',
+    resonance3: '对破势目标的重斩暴击倍率提升至 2.0x；敌兵被击退撞击墙垣或庭院器具时承受 2.0x 崩撞伤害并眩晕 1.1s'
   }
 };
 
@@ -4906,6 +4973,158 @@ class KatanaAudioEngine {
     }
   }
 
+  playThunderDrumWarning() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Low menacing taiko rumble
+    this._scheduleTaiko(t, 0.28, 78, 34, this.sfxGain);
+    this._scheduleTaiko(t + 0.16, 0.20, 68, 30, this.sfxGain);
+
+    // Faint static warning buzz
+    const buzzSrc = this._makeNoiseSource(t, 0.36);
+    const buzzFilter = this.ctx.createBiquadFilter();
+    buzzFilter.type = 'bandpass';
+    buzzFilter.Q.setValueAtTime(5.2, t);
+    buzzFilter.frequency.setValueAtTime(1400, t);
+    buzzFilter.frequency.exponentialRampToValueAtTime(2400, t + 0.34);
+
+    const buzzGain = this.ctx.createGain();
+    buzzGain.gain.setValueAtTime(0.001, t);
+    buzzGain.gain.linearRampToValueAtTime(0.055, t + 0.06);
+    buzzGain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+
+    buzzSrc.connect(buzzFilter);
+    buzzFilter.connect(buzzGain);
+    buzzGain.connect(this.sfxGain);
+
+    const hum = this.ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(64, t);
+    hum.frequency.linearRampToValueAtTime(72, t + 0.30);
+
+    const humFilter = this.ctx.createBiquadFilter();
+    humFilter.type = 'bandpass';
+    humFilter.Q.setValueAtTime(3.0, t);
+    humFilter.frequency.setValueAtTime(190, t);
+
+    const humGain = this.ctx.createGain();
+    humGain.gain.setValueAtTime(0.001, t);
+    humGain.gain.linearRampToValueAtTime(0.07, t + 0.05);
+    humGain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+
+    hum.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(this.sfxGain);
+    hum.start(t);
+    hum.stop(t + 0.34);
+  }
+
+  playChargeReady() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Crisp high-pitched metallic ring indicating full heavy charge
+    const partials = [
+      { freq: 2093.0, amp: 0.16, decay: 0.34, type: 'triangle' },
+      { freq: 3135.96, amp: 0.12, decay: 0.28, type: 'sine' },
+      { freq: 4186.01, amp: 0.08, decay: 0.22, type: 'sine' }
+    ];
+    for (let i = 0; i < partials.length; i++) {
+      const p = partials[i];
+      const osc = this.ctx.createOscillator();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(p.freq * 1.01, t);
+      osc.frequency.exponentialRampToValueAtTime(p.freq, t + 0.02);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(p.amp, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + p.decay);
+
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + p.decay + 0.02);
+    }
+
+    const pingSrc = this._makeNoiseSource(t, 0.032);
+    const pingFilter = this.ctx.createBiquadFilter();
+    pingFilter.type = 'highpass';
+    pingFilter.frequency.setValueAtTime(3600, t);
+    const pingGain = this.ctx.createGain();
+    pingGain.gain.setValueAtTime(0.14, t);
+    pingGain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+
+    pingSrc.connect(pingFilter);
+    pingFilter.connect(pingGain);
+    pingGain.connect(this.sfxGain);
+  }
+
+  playExecutionSlash() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Deep resonant chest punch for posture-break execution
+    this._scheduleTaiko(t, 0.34, 112, 32, this.sfxGain);
+
+    // Dual staggered cross-slash tearing noise bursts
+    const delays = [0, 0.038];
+    const freqs = [2400, 1750];
+    for (let i = 0; i < delays.length; i++) {
+      const start = t + delays[i];
+      const tearSrc = this._makeNoiseSource(start, 0.19);
+      const tearFilter = this.ctx.createBiquadFilter();
+      tearFilter.type = 'bandpass';
+      tearFilter.Q.setValueAtTime(2.0, start);
+      tearFilter.frequency.setValueAtTime(freqs[i], start);
+      tearFilter.frequency.exponentialRampToValueAtTime(360, start + 0.18);
+
+      const tearGain = this.ctx.createGain();
+      tearGain.gain.setValueAtTime(0.001, start);
+      tearGain.gain.linearRampToValueAtTime(i === 0 ? 0.34 : 0.28, start + 0.01);
+      tearGain.gain.exponentialRampToValueAtTime(0.001, start + 0.19);
+
+      tearSrc.connect(tearFilter);
+      tearFilter.connect(tearGain);
+      tearGain.connect(this.sfxGain);
+    }
+
+    // Sub resonance drop
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(132, t);
+    sub.frequency.exponentialRampToValueAtTime(32, t + 0.22);
+    const subGain = this.ctx.createGain();
+    subGain.gain.setValueAtTime(0.42, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(t);
+    sub.stop(t + 0.26);
+
+    // Forged-steel cross-ring overtone
+    const rings = [
+      { freq: 987.77, amp: 0.14, decay: 0.42 },
+      { freq: 1479.98, amp: 0.10, decay: 0.36 }
+    ];
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      const osc = this.ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(r.freq * 1.02, t);
+      osc.frequency.exponentialRampToValueAtTime(r.freq * 0.94, t + r.decay);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(r.amp, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + r.decay);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + r.decay + 0.02);
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Procedural Japanese Pentatonic BGM Synthesizer
   // ---------------------------------------------------------------------------
@@ -5317,7 +5536,8 @@ function createDefaultSave() {
       bgmVol: 0.45,
       screenShake: 1.0,
       showHints: true,
-      touchControlsMode: 'auto'
+      touchControlsMode: 'auto',
+      keybindPreset: 'modern'
     }
   };
 }
@@ -5387,6 +5607,8 @@ function sanitizeSave(raw) {
     base.settings.showHints = raw.settings.showHints !== false;
     const tcm = raw.settings.touchControlsMode;
     base.settings.touchControlsMode = (tcm === 'on' || tcm === 'off' || tcm === 'auto') ? tcm : 'auto';
+    const kp = raw.settings.keybindPreset;
+    base.settings.keybindPreset = (kp === 'modern' || kp === 'classic') ? kp : 'modern';
   }
 
   return base;
@@ -5497,7 +5719,8 @@ function getMetaBonuses(save) {
     startSilver: u.silver_pouch * 35,
     parryWindowBonus: Number((u.parry_grace * 0.08).toFixed(4)),
     postureDmgMult: Number((1 + u.parry_grace * 0.12).toFixed(4)),
-    revives: u.paper_doll >= 1 ? 1 : 0
+    revives: u.paper_doll >= 1 ? 1 : 0,
+    bonusRerolls: 0
   };
 }
 
@@ -8120,6 +8343,56 @@ function drawCrimsonMarks(ctx, entity, timeSec, radius) {
   ctx.restore();
 }
 
+function drawExecutionSeal(ctx, x, y, radius, timeSec, isBoss = false) {
+  const pulse = 1 + Math.sin(timeSec * 14) * 0.09;
+  const sealR = Math.max(isBoss ? 22 : 15, radius * (isBoss ? 0.62 : 0.68)) * pulse;
+  ctx.save();
+  ctx.translate(x, y - (isBoss ? 6 : 2));
+
+  // Outer pulsing vermilion warning halo
+  ctx.strokeStyle = 'rgba(220, 38, 38, 0.44)';
+  ctx.lineWidth = isBoss ? 4.4 : 3.0;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR + 5 + Math.sin(timeSec * 14) * 2.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Warm ivory-crimson inner disc
+  const fillGrad = ctx.createRadialGradient(0, -sealR * 0.25, sealR * 0.1, 0, 0, sealR);
+  fillGrad.addColorStop(0, 'rgba(255, 224, 214, 0.92)');
+  fillGrad.addColorStop(0.52, 'rgba(220, 38, 38, 0.88)');
+  fillGrad.addColorStop(1, 'rgba(185, 28, 28, 0.94)');
+  ctx.fillStyle = fillGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner ivory hairline & bold outer crimson ring
+  ctx.strokeStyle = '#fff5f2';
+  ctx.lineWidth = isBoss ? 2.2 : 1.7;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR - 2.3, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = isBoss ? 3.2 : 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp white 「决」 kanji
+  const fontSize = Math.round(sealR * 1.18);
+  ctx.font = `900 ${fontSize}px "Noto Serif SC", "Microsoft YaHei", serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = 'rgba(127, 29, 29, 0.55)';
+  ctx.lineWidth = 2.6;
+  ctx.strokeText('决', 0, 1);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('决', 0, 1);
+
+  ctx.restore();
+}
+
 function drawStatusGauges(ctx, entity, yOffset, barWidth = 46) {
   if (!entity || entity.dead) return;
   const maxHp = Math.max(1, entity.maxHp || 1);
@@ -8165,18 +8438,6 @@ function drawStatusGauges(ctx, entity, yOffset, barWidth = 46) {
       ctx.fillStyle = entity.postureBrokenTimer > 0 ? '#ff6a26' : '#dfa534';
       ctx.fill();
     }
-  }
-
-  // Posture-broken stagger tag
-  if (entity.postureBrokenTimer > 0) {
-    ctx.font = '800 12px "Noto Serif SC", "Microsoft YaHei", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 3.2;
-    ctx.strokeText('破势', 0, -4);
-    ctx.fillStyle = '#d9532f';
-    ctx.fillText('破势', 0, -4);
   }
 
   ctx.restore();
@@ -8312,6 +8573,12 @@ function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
   const sx = player.sx || 1;
   const sy = player.sy || 1;
   const isDashing = (player.iaiDashTimer || 0) > 0 || (player.dashTimer || 0) > 0;
+  const showInvulnBlink = (player.invulnTimer || 0) > 0
+    && (player.dashTimer || 0) <= 0
+    && (player.iaiDashTimer || 0) <= 0
+    && (player.iaiTravelTimer || 0) <= 0
+    && (player.execTimer || 0) <= 0;
+  const invulnAlpha = showInvulnBlink ? (Math.floor(timeSec * 24) % 2 === 0 ? 0.48 : 0.92) : 1.0;
   const flashHurt = (player.hitFlash || 0) > 0;
   const walkSwing = Math.sin(player.walkPhase || 0) * (Math.hypot(player.vx || 0, player.vy || 0) > 18 ? 7 : 0.8);
 
@@ -8340,12 +8607,37 @@ function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
     ctx.ellipse(0, 19, r, r * 0.34, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
+  if ((player.riposteWindow || 0) > 0) {
+    const rp = 0.72 + Math.sin(timeSec * 18) * 0.28;
+    const rr = 34 + Math.sin(timeSec * 12) * 3.5;
+    const haloGrad = ctx.createRadialGradient(0, -2, 8, 0, -2, rr + 6);
+    haloGrad.addColorStop(0, `rgba(254, 240, 138, ${0.26 * rp})`);
+    haloGrad.addColorStop(0.7, `rgba(245, 158, 11, ${0.18 * rp})`);
+    haloGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(0, -2, rr + 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(217, 119, 6, ${0.78 * rp})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 18, rr * 0.92, rr * 0.32, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(254, 243, 199, ${0.9 * rp})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -2, rr * 0.84, timeSec * 2.8, timeSec * 2.8 + Math.PI * 1.45);
+    ctx.stroke();
+  }
   ctx.restore();
 
   // 2. Inertial 4-segment ribbon scarf (in world space, behind body)
   if (Array.isArray(player.scarfNodes) && player.scarfNodes.length >= 2) {
     const nodes = player.scarfNodes;
     ctx.save();
+    ctx.globalAlpha = invulnAlpha;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     // Ink contour
@@ -8369,7 +8661,7 @@ function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
   // 3. Main swordsman layered rig
   ctx.save();
   ctx.translate(player.x, player.y + bob);
-  if (isDashing) ctx.globalAlpha = 0.82;
+  ctx.globalAlpha = (isDashing ? 0.82 : 1.0) * invulnAlpha;
   ctx.rotate(player.tilt || 0);
   ctx.scale(facing * sx, sy);
 
@@ -8556,6 +8848,7 @@ function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
 
   ctx.save();
   ctx.translate(bladeOx, bladeOy);
+  ctx.globalAlpha = invulnAlpha;
   ctx.rotate(bladeAngle);
   if (Math.cos(bladeAngle) < 0) ctx.scale(1, -1);
 
@@ -8605,6 +8898,62 @@ function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
       36 * (0.6 + gRatio * 0.65),
       gRatio
     );
+  }
+
+  // 6. Charge Heavy shrinking amber-gold ring & full-charge glint star
+  if (player.isCharging) {
+    const progress = clamp((player.chargeTimer || 0) / 0.30, 0, 1);
+    const ready = progress >= 1;
+    const tsubaX = player.x + facing * 12;
+    const tsubaY = player.y + 2 + bob;
+    const targetR = 22;
+    const startR = 54;
+    const ringR = lerp(startR, targetR, progress);
+
+    ctx.save();
+    ctx.translate(player.x, player.y - 2 + bob);
+
+    // Subtle target circle
+    ctx.strokeStyle = ready ? 'rgba(254, 240, 138, 0.96)' : 'rgba(217, 119, 6, 0.45)';
+    ctx.lineWidth = ready ? 2.8 : 1.5;
+    ctx.setLineDash(ready ? [] : [5, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, targetR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (ready) {
+      const pulse = 0.8 + Math.sin(timeSec * 36) * 0.2;
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.88)';
+      ctx.lineWidth = 6.2 * pulse;
+      ctx.beginPath();
+      ctx.arc(0, 0, targetR + 2 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, targetR + 2 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.82)';
+      ctx.lineWidth = 5.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (ready) {
+      const glintPulse = 0.82 + Math.sin(timeSec * 36) * 0.18;
+      drawGuardGlintStar(ctx, tsubaX, tsubaY, 18 * glintPulse, 0.96);
+    }
   }
 }
 
@@ -9045,15 +9394,17 @@ function drawEnemyVectorBody(ctx, enemy, timeSec) {
     ctx.lineTo(8, -16);
     ctx.stroke();
     // Red-sealed sake bomb barrel held high
+    const isBomberHot = enemy.state === 'fuse_windup' || enemy.state === 'kicked';
+    const barrelFlash = isBomberHot ? (Math.floor(timeSec * 30) % 2 === 0) : false;
     ctx.save();
-    ctx.translate(4, -29 + Math.sin(timeSec * 12) * 1.5);
+    ctx.translate(4, -29 + Math.sin(timeSec * (isBomberHot ? 32 : 12)) * (isBomberHot ? 2.6 : 1.5));
     drawRoundedRectPath(ctx, -10, -8, 20, 17, 6);
-    ctx.fillStyle = '#d4b483';
+    ctx.fillStyle = isBomberHot ? (barrelFlash ? '#ef4444' : '#f59e0b') : '#d4b483';
     ctx.fill();
-    ctx.strokeStyle = '#4a311e';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isBomberHot ? '#fff3cf' : '#4a311e';
+    ctx.lineWidth = isBomberHot ? 2.2 : 1.6;
     ctx.stroke();
-    ctx.fillStyle = '#dc3c3c';
+    ctx.fillStyle = isBomberHot && barrelFlash ? '#fef08a' : '#dc3c3c';
     ctx.fillRect(-4, -5, 8, 10);
     // Sizzling fuse spark
     ctx.strokeStyle = '#3b2b1e';
@@ -9062,9 +9413,9 @@ function drawEnemyVectorBody(ctx, enemy, timeSec) {
     ctx.moveTo(0, -8);
     ctx.quadraticCurveTo(6, -15, 11, -12);
     ctx.stroke();
-    ctx.fillStyle = timeSec % 0.14 < 0.07 ? '#ffdf6b' : '#ff6b35';
+    ctx.fillStyle = (timeSec % (isBomberHot ? 0.08 : 0.14) < (isBomberHot ? 0.04 : 0.07)) ? '#ffdf6b' : '#ff6b35';
     ctx.beginPath();
-    ctx.arc(11, -12, 3.8 + Math.sin(timeSec * 30) * 1.2, 0, Math.PI * 2);
+    ctx.arc(11, -12, (isBomberHot ? 6.0 : 3.8) + Math.sin(timeSec * (isBomberHot ? 48 : 30)) * 1.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -9124,6 +9475,39 @@ function drawEnemy(ctx, enemy, timeSec) {
 
   // High-visibility shrinking red parry telegraph ring
   drawParryTelegraphRing(ctx, enemy, radius + 4, timeSec, false);
+
+  // Bomber fuse_windup / kicked warning ring telegraph
+  if (enemy.type === 'bomber' && (enemy.state === 'fuse_windup' || enemy.state === 'kicked')) {
+    const isKicked = enemy.state === 'kicked';
+    const prog = clamp(enemy.fuseProgress || 0, 0, 1);
+    const pulse = 0.8 + Math.sin(timeSec * 36) * 0.2;
+    const blastHintR = isKicked ? radius + 22 + Math.sin(timeSec * 36) * 5 : lerp(118, radius + 12, prog);
+
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y);
+    ctx.fillStyle = `rgba(239, 68, 68, ${isKicked ? 0.20 * pulse : lerp(0.08, 0.28, prog)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, isKicked ? blastHintR : Math.min(blastHintR, 118), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 245, 240, 0.86)';
+    ctx.lineWidth = 5.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, blastHintR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = pulse > 0.88 ? '#f59e0b' : '#dc2626';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, blastHintR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Posture-broken crimson 「决」 execution seal
+  if ((enemy.postureBrokenTimer || 0) > 0) {
+    drawExecutionSeal(ctx, enemy.x, enemy.y, radius, timeSec, false);
+  }
 
   // Light-mode HP & posture bar
   drawStatusGauges(ctx, enemy, -radius - 26, enemy.eliteAffix ? 56 : 44);
@@ -9487,16 +9871,8 @@ function drawBoss(ctx, boss, timeSec) {
   drawCrimsonMarks(ctx, boss, timeSec, radius + 8);
   drawParryTelegraphRing(ctx, boss, radius + 10, timeSec, true);
 
-  if (boss.postureBrokenTimer > 0) {
-    ctx.save();
-    ctx.font = '800 15px "Noto Serif SC", serif';
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-    ctx.lineWidth = 4;
-    ctx.strokeText('破势 · 可处决!', boss.x, boss.y - radius - 42);
-    ctx.fillStyle = '#d94c2f';
-    ctx.fillText('破势 · 可处决!', boss.x, boss.y - radius - 42);
-    ctx.restore();
+  if ((boss.postureBrokenTimer || 0) > 0) {
+    drawExecutionSeal(ctx, boss.x, boss.y, radius, timeSec, true);
   }
 }
 
@@ -9767,6 +10143,7 @@ function drawProp(ctx, prop, timeSec) {
 };
 
 __modules["src/data/perks.js"] = function(__exports, __require) {
+Object.defineProperty(__exports, "RESONANCE_DEFS", { enumerable: true, get: function() { return RESONANCE_DEFS; } });
 Object.defineProperty(__exports, "PERKS", { enumerable: true, get: function() { return PERKS; } });
 Object.defineProperty(__exports, "RELICS", { enumerable: true, get: function() { return RELICS; } });
 Object.defineProperty(__exports, "getPerkById", { enumerable: true, get: function() { return getPerkById; } });
@@ -9779,36 +10156,20 @@ Object.defineProperty(__exports, "rollPerkChoices", { enumerable: true, get: fun
  * 含 6 大流派 24 项心法（每项 Lv.1~Lv.3）、12 件遗物与流派共鸣判定。
  */
 
+const { SCHOOL_META } = __require("src/core/constants.js");
 const { rand, shuffle } = __require("src/core/math.js");
 
 const SCHOOL_IDS = ['wind', 'iai', 'thunder', 'crimson', 'ink', 'heavy'];
 
-const RESONANCE_DEFS = {
-  wind: {
-    2: { name: '疾风二相 · 追岚', description: '挥斩突进距离 +18%，攻击速度 +10%。' },
-    3: { name: '疾风三相 · 断尘', description: '连斩每 3 击额外迸发一道穿透风弧，移速 +12%。' }
-  },
-  iai: {
-    2: { name: '居合二相 · 藏锋', description: '居合冷却缩减 18%，延爆伤害 +22%。' },
-    3: { name: '居合三相 · 残月', description: '居合穿过 2 名及以上敌兵时立即返还 1 层充能。' }
-  },
-  thunder: {
-    2: { name: '雷鸣二相 · 铁鸣', description: '弹反窗口放宽 18%，架势击破伤害 +25%。' },
-    3: { name: '雷鸣三相 · 天罚', description: '弹反或斩反符箓时额外召落一道连锁雷击。' }
-  },
-  crimson: {
-    2: { name: '落樱二相 · 染绯', description: '暴击率 +10%，绯印叠层伤害 +25%。' },
-    3: { name: '落樱三相 · 尽散', description: '击杀带印敌兵引爆绯樱爆裂，范围回复少量气血。' }
-  },
-  ink: {
-    2: { name: '水墨二相 · 濡毫', description: '墨影、符箓与阵法存在时间 +30%，伤害 +18%。' },
-    3: { name: '水墨三相 · 泼彩', description: '释放居合时额外生出一枚追敌墨符并刷新护身剑影。' }
-  },
-  heavy: {
-    2: { name: '崩山二相 · 磐石', description: '重斩伤害 +20%，受击击退减半并获得 12 点护盾补强。' },
-    3: { name: '崩山三相 · 裂岳', description: '敌兵撞击墙垣或器具时承受双倍崩撞伤害并短暂眩晕。' }
-  }
-};
+const RESONANCE_DEFS = Object.fromEntries(
+  SCHOOL_IDS.map((k) => [
+    k,
+    {
+      2: { name: SCHOOL_META[k].resonance2Name, description: SCHOOL_META[k].resonance2 },
+      3: { name: SCHOOL_META[k].resonance3Name, description: SCHOOL_META[k].resonance3 }
+    }
+  ])
+);
 
 const PERKS = [
   // ---- 疾风流 (wind) ----
@@ -10341,8 +10702,9 @@ function weightedPickCandidate(candidates, schoolCounts, forceRare = false) {
     }
     if (w > 0) {
       const ownedInSchool = schoolCounts[entry.perk.school] || 0;
-      if (ownedInSchool === 1 || ownedInSchool === 2) w *= 1.32;
-      if (entry.isUpgrade) w *= 1.15;
+      if (!entry.isUpgrade && ownedInSchool === 2) w *= 2.1;
+      else if (!entry.isUpgrade && ownedInSchool === 1) w *= 1.32;
+      if (entry.isUpgrade) w *= 1.45;
     }
     total += w;
     return w;
@@ -10359,29 +10721,43 @@ function weightedPickCandidate(candidates, schoolCounts, forceRare = false) {
   return candidates[candidates.length - 1];
 }
 
-function rollPerkChoices(runState, count = 3, guaranteedRare = false) {
+function rollPerkChoices(runState, count = 3, guaranteedRare = false, excludeIds = []) {
   const schoolCounts = getSchoolCounts(runState);
-  const pool = [];
+  const excludeSet = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const primaryPool = [];
+  const fallbackPool = [];
   for (const perk of PERKS) {
     const curLv = getOwnedPerkLevel(runState, perk.id);
     if (curLv < perk.maxLevel) {
-      pool.push({
+      const entry = {
         perk,
         nextLevel: curLv + 1,
         isUpgrade: curLv > 0
-      });
+      };
+      if (excludeSet.has(perk.id)) {
+        fallbackPool.push(entry);
+      } else {
+        primaryPool.push(entry);
+      }
     }
   }
 
   const chosen = [];
-  let remaining = shuffle(pool);
-  const targetCount = Math.min(count, remaining.length);
+  let primaryRemaining = shuffle(primaryPool);
+  let fallbackRemaining = shuffle(fallbackPool);
+  const targetCount = Math.min(count, primaryRemaining.length + fallbackRemaining.length);
 
   for (let i = 0; i < targetCount; i += 1) {
-    const needRare = guaranteedRare && i === 0 && remaining.some((c) => c.perk.rarity !== 'common');
-    const picked = weightedPickCandidate(remaining, schoolCounts, needRare);
+    const usingPrimary = primaryRemaining.length > 0;
+    const activeRemaining = usingPrimary ? primaryRemaining : fallbackRemaining;
+    const needRare = guaranteedRare && i === 0 && activeRemaining.some((c) => c.perk.rarity !== 'common');
+    const picked = weightedPickCandidate(activeRemaining, schoolCounts, needRare);
     chosen.push(picked);
-    remaining = remaining.filter((c) => c.perk.id !== picked.perk.id);
+    if (usingPrimary) {
+      primaryRemaining = primaryRemaining.filter((c) => c.perk.id !== picked.perk.id);
+    } else {
+      fallbackRemaining = fallbackRemaining.filter((c) => c.perk.id !== picked.perk.id);
+    }
   }
   return chosen;
 }
@@ -10418,6 +10794,11 @@ Object.defineProperty(__exports, "triggerPerfectDodge", { enumerable: true, get:
 Object.defineProperty(__exports, "damageEnemy", { enumerable: true, get: function() { return damageEnemy; } });
 Object.defineProperty(__exports, "damagePlayer", { enumerable: true, get: function() { return damagePlayer; } });
 Object.defineProperty(__exports, "performPlayerSlash", { enumerable: true, get: function() { return performPlayerSlash; } });
+Object.defineProperty(__exports, "findExecutableTarget", { enumerable: true, get: function() { return findExecutableTarget; } });
+Object.defineProperty(__exports, "sweepIaiSegmentCut", { enumerable: true, get: function() { return sweepIaiSegmentCut; } });
+Object.defineProperty(__exports, "performDashThrustSlash", { enumerable: true, get: function() { return performDashThrustSlash; } });
+Object.defineProperty(__exports, "performRiposteSlash", { enumerable: true, get: function() { return performRiposteSlash; } });
+Object.defineProperty(__exports, "performPlayerExecution", { enumerable: true, get: function() { return performPlayerExecution; } });
 Object.defineProperty(__exports, "performPlayerIai", { enumerable: true, get: function() { return performPlayerIai; } });
 Object.defineProperty(__exports, "updateDelayedCuts", { enumerable: true, get: function() { return updateDelayedCuts; } });
 Object.defineProperty(__exports, "initRoomCombatBuffs", { enumerable: true, get: function() { return initRoomCombatBuffs; } });
@@ -10631,7 +11012,7 @@ function getPlayerDamageStats(state, opts = {}) {
   if (opts.isHeavy) {
     const rockLv = getPerkLevel(state, 'rock_breaker');
     if (rockLv > 0) dmgMult *= 1 + [0, 0.24, 0.40, 0.60][rockLv];
-    if (getResonanceTier(state, 'heavy') >= 2) dmgMult *= 1.20;
+    if (getResonanceTier(state, 'heavy') >= 2) dmgMult *= 1.22;
     if (hasRelic(state, 'crimson_lacquer')) dmgMult *= 1.22;
   }
 
@@ -10694,7 +11075,7 @@ function getPlayerDamageStats(state, opts = {}) {
   if (opts.isHeavy && rockLv > 0) {
     postureMult *= 1 + [0, 0.25, 0.45, 0.70][rockLv];
   }
-  if (getResonanceTier(state, 'thunder') >= 2) postureMult *= 1.25;
+  if (getResonanceTier(state, 'thunder') >= 2) postureMult *= 1.28;
   if (hasRelic(state, 'iron_tsuba')) postureMult *= 1.24;
   if (stillWaterReady && stillWaterLv >= 3) postureMult *= 1.35;
 
@@ -10709,7 +11090,7 @@ function getPlayerDamageStats(state, opts = {}) {
 
 function getInkDamageMult(state) {
   let mult = 1.0;
-  if (getResonanceTier(state, 'ink') >= 2) mult *= 1.18;
+  if (getResonanceTier(state, 'ink') >= 2) mult *= 1.22;
   if (hasRelic(state, 'inkstone')) mult *= 1.28;
   return mult;
 }
@@ -10848,6 +11229,7 @@ function spawnInkTalisman(state, x, y, angle, damage, opts = {}) {
     reflected: false,
     homing: true,
     slowEnemy: Boolean(opts.slowEnemy),
+    slowDur: opts.slowDur || 0,
     staggerEnemy: Boolean(opts.staggerEnemy),
     pierce: opts.pierce || 0,
     blastRadius: opts.explodeAtEnd ? Math.round(78 * rangeMult) : 0,
@@ -10862,7 +11244,7 @@ function spawnInkTalisman(state, x, y, angle, damage, opts = {}) {
 
 function triggerCrimsonMarkDetonation(state, target, markLv) {
   const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
-  const res2Mult = getResonanceTier(state, 'crimson') >= 2 ? 1.25 : 1.0;
+  const res2Mult = getResonanceTier(state, 'crimson') >= 2 ? 1.22 : 1.0;
   const ratio = [0, 0.85, 1.25, 1.50][markLv] || 0.85;
   const burstDmg = Math.round(dmgStats.baseDamage * ratio * res2Mult);
 
@@ -10941,7 +11323,7 @@ function applyPostureDamage(state, target, amount, source = 'slash') {
   if ((target.postureBrokenTimer || 0) > 0) return false;
 
   target.posture = clamp((target.posture || 0) + amount, 0, target.maxPosture);
-  target.postureRegenDelay = 2.6;
+  target.postureRegenDelay = 3.2;
 
   if (target.posture >= target.maxPosture) {
     target.posture = target.maxPosture;
@@ -11009,7 +11391,8 @@ function triggerWallSlam(state, enemy, impactSpeed, normalAngle) {
   const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
   const baseRatio = wallLv > 0 ? [0, 0.65, 1.05, 1.50][wallLv] : 0.25;
   const dmg = Math.round(dmgStats.baseDamage * baseRatio * (heavyRes3 ? 2.0 : 1.0));
-  const stun = wallLv >= 3 ? 1.1 : (wallLv >= 2 ? 0.7 : (heavyRes3 ? 0.45 : 0.22));
+  let stun = wallLv >= 3 ? 1.1 : (wallLv >= 2 ? 0.7 : 0.22);
+  if (heavyRes3) stun = Math.max(stun, 1.1);
 
   enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, stun);
   enemy.sx = 0.72;
@@ -11167,9 +11550,12 @@ function triggerParrySuccess(state, attacker) {
   state.parryCount = (state.parryCount || 0) + 1;
   state.onParry?.(attacker);
 
+  player.riposteWindow = 0.55;
+  player.riposteTarget = attacker;
+
   const weapon = getWeaponForPlayer(player);
   if (weapon.stats.chargeIai) {
-    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1);
+    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1.5);
   }
 
   // Refund partial Iai charge / cooldown
@@ -11205,7 +11591,7 @@ function triggerParrySuccess(state, attacker) {
 
   // Boss multi-hit parry chain support (e.g., Kyogetsu 3-beat flurry / Fujiwara 2-beat)
   let postureDmg = attacker.isBoss ? Math.round(attacker.maxPosture * 0.48) : (attacker.maxPosture || 60);
-  if (getResonanceTier(state, 'thunder') >= 2) postureDmg *= 1.25;
+  if (getResonanceTier(state, 'thunder') >= 2) postureDmg *= 1.28;
   if (hasRelic(state, 'iron_tsuba')) postureDmg *= 1.24;
 
   // Thunder Parry perk: daylight lightning strike on target
@@ -11228,12 +11614,25 @@ function triggerParrySuccess(state, attacker) {
     }
   }
 
-  // Thunder Resonance 3: extra chain lightning bolt
+  // Thunder Resonance 3: 2 chain lightning strikes + melee Iai charge refund (1.5s CD)
   if (getResonanceTier(state, 'thunder') >= 3) {
     const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
     const extraDmg = Math.round(dmgStats.baseDamage * 0.95);
-    state.vfx?.spawnLightning?.(attacker.x, attacker.y - 260, attacker.x, attacker.y, '#3b6ea8');
+    state.vfx?.spawnLightning?.(attacker.x - 18, attacker.y - 260, attacker.x, attacker.y, '#3b6ea8');
+    state.vfx?.spawnLightning?.(attacker.x + 22, attacker.y - 245, attacker.x, attacker.y, '#62c4f5');
+    damageEnemy(state, attacker, extraDmg, {
+      ignoreArmor: true,
+      isProc: true,
+      hitstop: 0,
+      postureFlat: 18
+    });
     triggerThunderChain(state, attacker, extraDmg, 2, 18);
+    if ((player.thunderRefundCd || 0) <= 0) {
+      player.iaiCharges = Math.min(player.iaiMaxCharges, (player.iaiCharges || 0) + 1);
+      if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
+      player.thunderRefundCd = 1.5;
+      state.vfx?.spawnFloatingText?.(player.x, player.y - 54, '雷返居合!', '#3b6ea8', 1.15);
+    }
   }
 
   // Push attacker slightly back unless in multi-beat parry chain
@@ -11272,6 +11671,12 @@ function triggerPerfectDodge(state, attacker = null) {
   if (!player) return;
   if ((player.perfectDodgeCd || 0) > 0) return;
   player.perfectDodgeCd = 0.55;
+  player.perfectDodgeBuffTimer = 1.2;
+
+  const weapon = getWeaponForPlayer(player);
+  if (weapon.stats.chargeIai) {
+    player.swordIntent = Math.min(player.maxSwordIntent || 5, (player.swordIntent || 0) + 1.0);
+  }
 
   const lotusLv = getPerkLevel(state, 'lotus_evade');
   const slowDur = lotusLv >= 3 ? 0.85 : 0.52;
@@ -11339,44 +11744,55 @@ function damageEnemy(state, enemy, rawDmg, opts = {}) {
 
   let dmg = rawDmg;
   let crit = Boolean(opts.forceCrit);
-
-  if (!opts.isProc) {
-    if (!crit && Math.random() < dmgStats.critChance) crit = true;
-    if (crit) dmg *= dmgStats.critMult;
-  }
-
-  // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 2.0x on heavy!)
-  const heavyRes3 = getResonanceTier(state, 'heavy') >= 3;
-  if ((enemy.postureBrokenTimer || 0) > 0) {
-    dmg *= (opts.isHeavy && heavyRes3) ? 2.0 : 1.65;
-    crit = true;
-  }
-
-  // Crimson Mark vulnerability (Lv.3)
-  if ((enemy.vulnerableTimer || 0) > 0) {
-    dmg *= 1.20;
-  }
-
-  // Execute Rift bonus against bosses
-  const execLv = getPerkLevel(state, 'execute_rift');
-  if (execLv > 0 && enemy.isBoss) {
-    dmg *= execLv >= 2 ? 1.25 : 1.15;
-  }
-
-  // Rock Breaker Lv.3 bonus against armored / shielded / samurai
+  const crimsonRes2 = getResonanceTier(state, 'crimson') >= 2;
   const rockLv = getPerkLevel(state, 'rock_breaker');
-  if (rockLv >= 3 && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron' || enemy.type === 'samurai')) {
-    dmg *= 1.28;
-  }
+  const execLv = getPerkLevel(state, 'execute_rift');
 
-  // Armored elite affix damage reduction (unless ignored)
-  if (!opts.ignoreArmor && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron') && !opts.isHeavy) {
-    dmg *= 0.78;
-  }
+  if (opts.isExecution && typeof opts.exactDamage === 'number') {
+    dmg = opts.exactDamage;
+    crit = true;
+  } else {
+    if (!opts.isProc) {
+      if (!crit && Math.random() < dmgStats.critChance) crit = true;
+      if (crit) dmg *= dmgStats.critMult;
+    }
 
-  // Frontal samurai shield reduction (computed in slash or passed via opts)
-  if (opts.frontalBlock) {
-    dmg *= rockLv >= 3 ? 0.75 : 0.55;
+    // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 2.0x on heavy!)
+    const heavyRes3 = getResonanceTier(state, 'heavy') >= 3;
+    if ((enemy.postureBrokenTimer || 0) > 0) {
+      dmg *= (opts.isHeavy && heavyRes3) ? 2.0 : 1.65;
+      crit = true;
+    }
+
+    // Crimson Resonance 2: +22% damage against targets with crimsonMarks > 0
+    if (crimsonRes2 && (enemy.crimsonMarks || 0) > 0 && !opts.isCrimsonBurst) {
+      dmg *= 1.22;
+    }
+
+    // Crimson Mark vulnerability (Lv.3)
+    if ((enemy.vulnerableTimer || 0) > 0) {
+      dmg *= 1.20;
+    }
+
+    // Execute Rift bonus against bosses
+    if (execLv > 0 && enemy.isBoss) {
+      dmg *= execLv >= 2 ? 1.25 : 1.15;
+    }
+
+    // Rock Breaker Lv.3 bonus against armored / shielded / samurai
+    if (rockLv >= 3 && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron' || enemy.type === 'samurai')) {
+      dmg *= 1.28;
+    }
+
+    // Armored elite affix damage reduction (unless ignored)
+    if (!opts.ignoreArmor && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron') && !opts.isHeavy) {
+      dmg *= 0.78;
+    }
+
+    // Frontal samurai shield reduction (computed in slash or passed via opts)
+    if (opts.frontalBlock && !opts.ignoreFrontalBlock) {
+      dmg *= rockLv >= 3 ? 0.75 : 0.55;
+    }
   }
 
   const dealt = Math.max(1, Math.round(dmg));
@@ -11408,6 +11824,23 @@ function damageEnemy(state, enemy, rawDmg, opts = {}) {
   enemy.hitFlash = 0.13;
   enemy.sx = opts.isHeavy ? 1.24 : 1.15;
   enemy.sy = opts.isHeavy ? 0.80 : 0.88;
+
+  // Kick fuse-lit bomber away into crowd instead of blowing up in player's face
+  let kickedThisHit = false;
+  if (
+    enemy.type === 'bomber' &&
+    enemy.state === 'fuse_windup' &&
+    (opts.isHeavy || opts.isChargedHeavy || opts.isDashThrust)
+  ) {
+    kickedThisHit = true;
+    enemy.state = 'kicked';
+    enemy.stateTimer = 0.34;
+    enemy.vx = Math.cos(hitAngle) * 960;
+    enemy.vy = Math.sin(hitAngle) * 960;
+    enemy.kickedByPlayer = true;
+    enemy.hp = Math.max(1, enemy.hp);
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 36, '踢飞!', '#e8a934', 1.18);
+  }
 
   // Through-slash & clip() split fracture feedback
   if (!opts.isProc || opts.isDelayedCut || opts.isCrimsonBurst) {
@@ -11445,7 +11878,7 @@ function damageEnemy(state, enemy, rawDmg, opts = {}) {
   state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 18, numLabel, numColor, crit ? 1.24 : 1.0);
 
   // Knockback impulse (with Wall Slam scaling)
-  if ((opts.knockback || 0) > 0 && !enemy.isBoss) {
+  if (!kickedThisHit && (opts.knockback || 0) > 0 && !enemy.isBoss) {
     const wallLv = getPerkLevel(state, 'wall_slam');
     const windLv = getPerkLevel(state, 'wind_pressure');
     let kb = opts.knockback;
@@ -11494,27 +11927,32 @@ function damageEnemy(state, enemy, rawDmg, opts = {}) {
     }
   }
 
-  // Execute Rift instant kill check (non-bosses)
-  if (execLv > 0 && !enemy.isBoss && enemy.hp > 0 && (!opts.isProc || opts.isDelayedCut)) {
-    const baseThresh = [0, 0.16, 0.22, 0.28][execLv];
-    const effThresh = enemy.eliteAffix ? (execLv >= 2 ? baseThresh * 0.5 : 0) : baseThresh;
-    if (effThresh > 0 && enemy.hp / enemy.maxHp <= effThresh) {
-      enemy.hp = 0;
-      state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '处决!', '#dc2626', 1.32);
-      if (execLv >= 3) {
-        const others = getAllTargets(state);
-        for (let i = 0; i < others.length; i++) {
-          const o = others[i];
-          if (o === enemy || o.dead) continue;
-          if (dist(enemy.x, enemy.y, o.x, o.y) <= 135) {
-            damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.9), {
-              isProc: true,
-              ignoreArmor: true,
-              hitstop: 0
-            });
+  // Execute Rift & Crimson Res2 instant kill check (non-bosses)
+  if (!enemy.isBoss && !enemy.isDummy && enemy.hp > 0 && (!opts.isProc || opts.isDelayedCut) && !opts.isExecution && !kickedThisHit) {
+    if (execLv > 0) {
+      const baseThresh = [0, 0.16, 0.22, 0.28][execLv] + (crimsonRes2 ? 0.05 : 0);
+      const effThresh = enemy.eliteAffix ? (execLv >= 2 ? baseThresh * 0.5 : 0) : baseThresh;
+      if (effThresh > 0 && enemy.hp / enemy.maxHp <= effThresh) {
+        enemy.hp = 0;
+        state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '处决!', '#dc2626', 1.32);
+        if (execLv >= 3) {
+          const others = getAllTargets(state);
+          for (let i = 0; i < others.length; i++) {
+            const o = others[i];
+            if (o === enemy || o.dead) continue;
+            if (dist(enemy.x, enemy.y, o.x, o.y) <= 135) {
+              damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.9), {
+                isProc: true,
+                ignoreArmor: true,
+                hitstop: 0
+              });
+            }
           }
         }
       }
+    } else if (crimsonRes2 && !enemy.eliteAffix && enemy.hp / enemy.maxHp <= 0.08) {
+      enemy.hp = 0;
+      state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 44, '绯斩!', '#c94c7a', 1.24);
     }
   }
 
@@ -11541,15 +11979,24 @@ function damageEnemy(state, enemy, rawDmg, opts = {}) {
       healPlayer(state, amt, dewLv >= 3);
     }
 
-    // Crimson Resonance 3: killing a marked enemy bursts crimson blossom + heals player
-    if (getResonanceTier(state, 'crimson') >= 3 && ((enemy.crimsonMarks || 0) > 0 || enemy.wasRecentlyMarked)) {
-      state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 128, '#c94c7a', 5.2);
-      healPlayer(state, 5, false);
+    // Crimson Resonance 3: killing a marked/bleeding enemy bursts 115px crimson lotus + infects + heals 3 HP (0.6s CD, max 8/room)
+    if (
+      getResonanceTier(state, 'crimson') >= 3 &&
+      ((enemy.crimsonMarks || 0) > 0 || enemy.wasRecentlyMarked || (enemy.bleedTimer || 0) > 0)
+    ) {
+      state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 115, '#c94c7a', 5.2);
+      if (player && (player.crimsonRes3Cd || 0) <= 0 && (player.crimsonRes3KillsThisRoom || 0) < 8) {
+        healPlayer(state, 3, false);
+        player.crimsonRes3Cd = 0.6;
+        player.crimsonRes3KillsThisRoom = (player.crimsonRes3KillsThisRoom || 0) + 1;
+      }
       const others = getAllTargets(state);
       for (let i = 0; i < others.length; i++) {
         const o = others[i];
         if (o === enemy || o.dead) continue;
-        if (dist(enemy.x, enemy.y, o.x, o.y) <= 128) {
+        if (dist(enemy.x, enemy.y, o.x, o.y) <= 115) {
+          o.crimsonMarks = (o.crimsonMarks || 0) + 1;
+          o.wasRecentlyMarked = true;
           damageEnemy(state, o, Math.round(dmgStats.baseDamage * 0.85), {
             isProc: true,
             ignoreArmor: true,
@@ -11719,7 +12166,13 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
 
     // Samurai frontal shield reduction for light slashes
     let frontalBlock = false;
-    if (t.type === 'samurai' && !isHeavy && (t.postureBrokenTimer || 0) <= 0 && !opts.isProc) {
+    if (
+      t.type === 'samurai' &&
+      !isHeavy &&
+      !opts.ignoreFrontalBlock &&
+      (t.postureBrokenTimer || 0) <= 0 &&
+      !opts.isProc
+    ) {
       const fAngle = (t.facing || 1) >= 0 ? 0 : Math.PI;
       const toAttacker = angleTo(t.x, t.y, ox, oy);
       if (Math.abs(angleDiff(fAngle, toAttacker)) < 1.05) {
@@ -11729,15 +12182,38 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
 
     const res = damageEnemy(state, t, rawDmg, {
       isHeavy,
+      isChargedHeavy: Boolean(opts.isChargedHeavy),
+      isDashThrust: Boolean(opts.isDashThrust),
+      ignoreArmor: Boolean(opts.ignoreArmor),
+      ignoreFrontalBlock: Boolean(opts.ignoreFrontalBlock),
+      forceCrit: Boolean(opts.forceCrit),
       angle: slashDiagAngle,
       knockback: opts.knockback ?? (isHeavy ? 260 : 120),
       isSlash: !opts.isProc,
       isProc: Boolean(opts.isProc),
       applyMark: Boolean(opts.applyMark),
       frontalBlock,
+      postureMult: opts.postureMult ?? 1.0,
+      postureFlat: opts.postureFlat ?? 0,
       hitstop: opts.hitstop ?? 0,
       multiHitIndex
     });
+    if (
+      opts.interruptEnemy &&
+      !t.isBoss &&
+      !t.dead &&
+      t.state !== 'kicked' &&
+      (t.postureBrokenTimer || 0) <= 0
+    ) {
+      t.parryable = false;
+      t.parryWindowActive = false;
+      t.parryRingProgress = 0;
+      t.stunnedTimer = Math.max(t.stunnedTimer || 0, 0.35);
+      if (t.state === 'windup' || t.state === 'attack' || t.state === 'charge') {
+        t.state = 'recover';
+        t.stateTimer = 0.35;
+      }
+    }
     multiHitIndex += 1;
     hitTargets.push({ target: t, res });
   }
@@ -11758,10 +12234,14 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
   return hitTargets;
 }
 
-function performPlayerSlash(state, isHeavyOverride = false) {
+function performPlayerSlash(state, isHeavyOverride = false, slashOpts = {}) {
   ensureCombatArrays(state);
   const player = state && state.player;
   if (!player || player.dead) return { hitCount: 0, parried: false, deflected: 0 };
+
+  const isChargedHeavy = Boolean(slashOpts.isChargedHeavy);
+  const isEdgePress = slashOpts.isEdgePress !== undefined ? Boolean(slashOpts.isEdgePress) : true;
+  player.parryActiveTimer = isEdgePress ? (COMBAT_PHYSICS.PLAYER_PARRY_FRAMES_SEC ?? 0.12) : 0;
 
   const weapon = getWeaponForPlayer(player);
   const ws = weapon.stats;
@@ -11774,7 +12254,7 @@ function performPlayerSlash(state, isHeavyOverride = false) {
   }
 
   const step = player.comboStep % comboCount;
-  const isHeavy = Boolean(isHeavyOverride || step === heavyIdx);
+  const isHeavy = Boolean(isHeavyOverride || isChargedHeavy || step === heavyIdx);
   const dir = player.comboSide >= 0 ? 1 : -1;
   const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
 
@@ -11788,6 +12268,7 @@ function performPlayerSlash(state, isHeavyOverride = false) {
   const windPressLv = getPerkLevel(state, 'wind_pressure');
   const swallowLv = getPerkLevel(state, 'swallow_combo');
   const mindsEyeLv = getPerkLevel(state, 'minds_eye');
+  const windRes2Active = getResonanceTier(state, 'wind') >= 2;
   let cd = ws.attackCooldown || 0.24;
   if (windPressLv > 0) cd *= 1 - [0, 0.08, 0.14, 0.20][windPressLv];
   if (swallowLv > 0 && (state.swallowStacks || 0) > 0) {
@@ -11795,15 +12276,25 @@ function performPlayerSlash(state, isHeavyOverride = false) {
     cd /= 1 + state.swallowStacks * perStack;
   }
   if (mindsEyeLv >= 2 && (player.mindsEyeTimer || 0) > 0) cd /= 1.15;
-  if (getResonanceTier(state, 'wind') >= 2) cd /= 1.10;
+  if (windRes2Active) cd /= 1.10;
   player.attackCd = Math.max(0.095, cd);
 
-  // Step-in lunge impulse (260-420 px/s range scaled by weapon lungeMult & Wind Res2)
-  const windRes2 = getResonanceTier(state, 'wind') >= 2 ? 1.18 : 1.0;
+  // Vector-coupled lunge impulse (scales by live movement vector vs aimAngle)
+  const windRes2 = windRes2Active ? 1.18 : 1.0;
   const baseLunge = isHeavy ? COMBAT_PHYSICS.LUNGE_SPEED_HEAVY : COMBAT_PHYSICS.LUNGE_SPEED_LIGHT;
-  const lungeSpeed = clamp(baseLunge * (ws.lungeMult || 1.0) * windRes2, 240, 480);
-  player.lungeVx = Math.cos(aimAngle) * lungeSpeed;
-  player.lungeVy = Math.sin(aimAngle) * lungeSpeed;
+  const rawLunge = clamp(baseLunge * (ws.lungeMult || 1.0) * windRes2, 240, 480);
+  const mx = player.moveInputX || 0;
+  const my = player.moveInputY || 0;
+  const mLen = Math.hypot(mx, my);
+  let lungeScale = 0.55;
+  if (mLen >= 0.1) {
+    const dot = (mx / mLen) * Math.cos(aimAngle) + (my / mLen) * Math.sin(aimAngle);
+    if (dot >= 0.20) lungeScale = 1.0;
+    else if (dot > -0.25) lungeScale = 0.42;
+    else lungeScale = -0.18;
+  }
+  player.lungeVx = Math.cos(aimAngle) * rawLunge * lungeScale;
+  player.lungeVy = Math.sin(aimAngle) * rawLunge * lungeScale;
 
   const slashDur = isHeavy ? COMBAT_PHYSICS.SLASH_DUR_HEAVY : COMBAT_PHYSICS.SLASH_DUR_LIGHT;
   player.activeSlashAngle = aimAngle;
@@ -11816,6 +12307,8 @@ function performPlayerSlash(state, isHeavyOverride = false) {
   const rockLv = getPerkLevel(state, 'rock_breaker');
   const musouLv = getPerkLevel(state, 'musou_momentum');
   let radius = (ws.slashRadius || 118) * (isHeavy ? 1.08 : 1.0);
+  if (windRes2Active) radius *= 1.18;
+  if (isChargedHeavy) radius *= 1.18;
   if (windPressLv > 0) radius *= 1 + [0, 0.14, 0.22, 0.30][windPressLv];
   if (isHeavy && rockLv >= 2) radius *= 1.10;
   if (musouLv >= 3 && (state.combo || 0) >= 20) radius *= 1.12;
@@ -11833,10 +12326,20 @@ function performPlayerSlash(state, isHeavyOverride = false) {
     radius,
     heavy: isHeavy,
     halfSpan,
-    fillStyle: isHeavy ? pal.slashFillHeavy : pal.slashFillLight,
-    edgeStroke: isHeavy ? pal.slashEdgeHeavy : pal.slashEdgeLight,
+    fillStyle: isChargedHeavy ? 'rgba(255, 224, 150, 0.94)' : (isHeavy ? pal.slashFillHeavy : pal.slashFillLight),
+    edgeStroke: isChargedHeavy ? '#d9532f' : (isHeavy ? pal.slashEdgeHeavy : pal.slashEdgeLight),
     dur: slashDur
   });
+  if (isChargedHeavy) {
+    state.vfx?.spawnShockwave?.(player.x, player.y, 58, '#e8a934', 3.4);
+    state.vfx?.spawnFloatingText?.(
+      player.x + Math.cos(aimAngle) * 42,
+      player.y + Math.sin(aimAngle) * 42 - 34,
+      '破甲斩!',
+      '#d9532f',
+      1.24
+    );
+  }
   state.vfx?.applyWindImpulse?.(
     player.x,
     player.y,
@@ -11896,8 +12399,11 @@ function performPlayerSlash(state, isHeavyOverride = false) {
         }
         if (getResonanceTier(state, 'thunder') >= 3 && nearest) {
           const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
-          state.vfx?.spawnLightning?.(nearest.x, nearest.y - 240, nearest.x, nearest.y, '#2f9ed6');
-          damageEnemy(state, nearest, Math.round(dmgStats.baseDamage * 0.9), { isProc: true, ignoreArmor: true, hitstop: 0 });
+          const boltDmg = Math.round(dmgStats.baseDamage * 0.95);
+          state.vfx?.spawnLightning?.(nearest.x - 16, nearest.y - 240, nearest.x, nearest.y, '#2f9ed6');
+          state.vfx?.spawnLightning?.(nearest.x + 20, nearest.y - 225, nearest.x, nearest.y, '#62c4f5');
+          damageEnemy(state, nearest, boltDmg, { isProc: true, ignoreArmor: true, hitstop: 0, postureFlat: 18 });
+          triggerThunderChain(state, nearest, boltDmg, 2, 18);
         }
       } else {
         p.dead = true;
@@ -11910,36 +12416,45 @@ function performPlayerSlash(state, isHeavyOverride = false) {
     }
   }
 
-  // B. Sekiro-style Parry check FIRST (shrinking red telegraph ring!)
-  const parryBounds = getParryWindowBounds(state);
-  const allTargets = getAllTargets(state);
+  // B. Sekiro-style Parry check FIRST (edge presses only; held auto-combo cannot parry!)
   const parriedSet = new Set();
-  for (let i = 0; i < allTargets.length; i++) {
-    const t = allTargets[i];
-    if (!t.parryable) continue;
-    const p = t.parryRingProgress || 0;
-    if (p < parryBounds.min || p > parryBounds.max) continue;
-    const reach = radius + (t.radius || 24) + 38;
-    const inRange = dist(player.x, player.y, t.x, t.y) <= reach;
-    const inArc = sectorHitTest(player.x, player.y, aimAngle, Math.min(Math.PI, halfSpan + 0.6), reach, t.x, t.y, t.radius || 24);
-    if (inRange && inArc) {
-      triggerParrySuccess(state, t);
-      parriedSet.add(t);
+  if (isEdgePress) {
+    const parryBounds = getParryWindowBounds(state);
+    const allTargets = getAllTargets(state);
+    for (let i = 0; i < allTargets.length; i++) {
+      const t = allTargets[i];
+      if (!t.parryable) continue;
+      const p = t.parryRingProgress || 0;
+      const inWindow = t.parryWindowActive === true || (p >= parryBounds.min && p <= parryBounds.max);
+      if (!inWindow) continue;
+      const reach = radius + (t.radius || 24) + 38;
+      const inRange = dist(player.x, player.y, t.x, t.y) <= reach;
+      const inArc = sectorHitTest(player.x, player.y, aimAngle, Math.min(Math.PI, halfSpan + 0.6), reach, t.x, t.y, t.radius || 24);
+      if (inRange && inArc) {
+        triggerParrySuccess(state, t);
+        parriedSet.add(t);
+      }
     }
   }
 
   // C. Enemy & Boss hits (WHIFF = strictly 0 hitstop!)
   const dmgStats = getPlayerDamageStats(state, { isHeavy });
-  const rawDmg = isHeavy ? dmgStats.baseDamage * 1.38 : dmgStats.baseDamage;
+  const rawDmg = isChargedHeavy
+    ? dmgStats.baseDamage * 1.68
+    : (isHeavy ? dmgStats.baseDamage * 1.38 : dmgStats.baseDamage);
   const hitstopAmt = isHeavy ? COMBAT_PHYSICS.HITSTOP_HEAVY : COMBAT_PHYSICS.HITSTOP_LIGHT;
   const lightKb = windPressLv > 0 ? 115 : 68;
   const hits = executeSlashAreaHit(state, player.x, player.y, aimAngle, radius, halfSpan, rawDmg, {
     isHeavy,
+    isChargedHeavy,
+    ignoreArmor: isChargedHeavy,
+    ignoreFrontalBlock: isChargedHeavy,
+    interruptEnemy: isChargedHeavy,
     dir,
     skipSet: parriedSet,
     hitstop: hitstopAmt,
     knockback: isHeavy ? 270 : lightKb,
-    postureMult: 1.0
+    postureMult: isChargedHeavy ? 2.2 : 1.0
   });
 
   // Consume Still Water hit charge only when connecting
@@ -12050,22 +12565,357 @@ function performPlayerSlash(state, isHeavyOverride = false) {
   };
 }
 
-function performPlayerIai(state) {
+function findExecutableTarget(state, maxRange = 145) {
+  const player = state && state.player;
+  if (!player) return null;
+  const targets = getAllTargets(state);
+  let best = null;
+  let bestD = maxRange;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (!t || t.dead || t.isDummy || (t.postureBrokenTimer || 0) <= 0) continue;
+    const d = dist(player.x, player.y, t.x, t.y);
+    if (d <= bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+function sweepIaiSegmentCut(state, x1, y1, x2, y2, aimAngle = 0, isFullIntent = false) {
+  if (!state) return 0;
+  ensureCombatArrays(state);
+  const pad = isFullIntent ? 64 : COMBAT_PHYSICS.IAI_HIT_RADIUS_PAD;
+  let cutCount = 0;
+
+  for (let i = 0; i < state.projectiles.length; i++) {
+    const p = state.projectiles[i];
+    if (!p || p.dead || p.fromPlayer) continue;
+    const seg = pointToSegmentDist(p.x, p.y, x1, y1, x2, y2);
+    if (seg.dist <= pad + (p.radius || 12)) {
+      p.dead = true;
+      cutCount += 1;
+      state.audio?.playDeflectTalisman?.();
+      state.vfx?.spawnCutLine?.(p.x, p.y, aimAngle + 0.55, isFullIntent ? 82 : 56, isFullIntent ? '#dc2626' : '#ffffff', isFullIntent ? 3.8 : 3.0);
+      state.vfx?.spawnHitSparks?.(p.x, p.y, aimAngle, isFullIntent ? 8 : 5, '#e2e8f0', isFullIntent);
+      bumpCombo(state, 1);
+    }
+  }
+
+  for (let i = 0; i < state.props.length; i++) {
+    const prop = state.props[i];
+    if (!prop || prop.broken || prop.destroyed || prop.type === 'dummy') continue;
+    const seg = pointToSegmentDist(prop.x, prop.y, x1, y1, x2, y2);
+    if (seg.dist <= pad + (prop.radius || 22)) {
+      damageProp(state, prop, 999, { isHeavy: true, isIai: true, angle: aimAngle });
+    }
+  }
+
+  return cutCount;
+}
+
+function performDashThrustSlash(state) {
   ensureCombatArrays(state);
   const player = state && state.player;
-  if (!player || player.dead) return { ok: false };
-  if ((player.iaiCharges || 0) <= 0 || (player.iaiDashTimer || 0) > 0) return { ok: false };
+  if (!player || player.dead) return { ok: false, hitCount: 0 };
 
   const weapon = getWeaponForPlayer(player);
   const ws = weapon.stats;
   const pal = weapon.palette;
   const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+  const startX = player.x;
+  const startY = player.y;
+  const pad = ARENA.MARGIN + 22;
 
-  // Consume charge & start cooldown
-  player.iaiCharges -= 1;
-  if ((player.iaiCooldownTimer || 0) <= 0) {
-    player.iaiCooldownTimer = player.iaiMaxCooldown || ws.iaiCooldown;
+  player.dashTimer = 0;
+  player.postDashWindow = 0;
+  player.dashVx = 0;
+  player.dashVy = 0;
+  player.x = clamp(startX + Math.cos(aimAngle) * 105, pad, ARENA.W - pad);
+  player.y = clamp(startY + Math.sin(aimAngle) * 105, pad, ARENA.H - pad);
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.activeSlashAngle = aimAngle;
+  player.activeSlashTimer = 0.14;
+  player.attackCd = Math.max(0.14, (ws.attackCooldown || 0.24) * 0.85);
+  player.sx = 1.30;
+  player.sy = 0.78;
+  player.parryActiveTimer = 0;
+
+  const hasDodgeBuff = (player.perfectDodgeBuffTimer || 0) > 0;
+  if (hasDodgeBuff) player.perfectDodgeBuffTimer = 0;
+
+  const radius = (ws.slashRadius || 118) * 1.28;
+  const halfSpan = 0.82;
+  const midX = (startX + player.x) * 0.5;
+  const midY = (startY + player.y) * 0.5;
+
+  state.audio?.playWhoosh?.(2);
+  state.vfx?.spawnAfterimage?.(startX, startY, player.facing, pal.scarfColor || '#3b6ea8', player.bobY || 0);
+  state.vfx?.spawnSlash?.({
+    x: player.x,
+    y: player.y,
+    angle: aimAngle,
+    dir: player.comboSide >= 0 ? 1 : -1,
+    radius,
+    heavy: false,
+    halfSpan,
+    fillStyle: hasDodgeBuff ? 'rgba(205, 240, 255, 0.94)' : (pal.slashFillHeavy || pal.slashFillLight),
+    edgeStroke: hasDodgeBuff ? '#3b6ea8' : (pal.slashEdgeHeavy || pal.slashEdgeLight),
+    dur: 0.14
+  });
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: false });
+  const hits = executeSlashAreaHit(state, midX, midY, aimAngle, radius, halfSpan, dmgStats.baseDamage * 1.25, {
+    isHeavy: false,
+    isDashThrust: true,
+    forceCrit: hasDodgeBuff,
+    postureMult: 1.5,
+    knockback: 180,
+    hitstop: COMBAT_PHYSICS.HITSTOP_LIGHT
+  });
+
+  if (hits.length > 0) {
+    player.comboStep = 1;
+    player.comboTimer = COMBAT_PHYSICS.COMBO_RESET_SEC;
+    if (hasDodgeBuff) {
+      state.vfx?.spawnFloatingText?.(player.x, player.y - 44, '踏风会心!', '#3b6ea8', 1.22);
+      if (player.iaiCharges < player.iaiMaxCharges) {
+        const refund = (player.iaiMaxCooldown || ws.iaiCooldown || 4.8) * 0.35;
+        player.iaiCooldownTimer = (player.iaiCooldownTimer || player.iaiMaxCooldown || 4.8) - refund;
+        if (player.iaiCooldownTimer <= 0) {
+          const overflow = -player.iaiCooldownTimer;
+          player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+          player.iaiCooldownTimer = player.iaiCharges < player.iaiMaxCharges
+            ? Math.max(0.05, (player.iaiMaxCooldown || ws.iaiCooldown || 4.8) - overflow)
+            : 0;
+        }
+      }
+    }
   }
+
+  return { ok: true, hitCount: hits.length, usedPerfectDodgeBuff: hasDodgeBuff };
+}
+
+function performRiposteSlash(state, target) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead) return { ok: false, hitCount: 0 };
+
+  player.riposteWindow = 0;
+  player.riposteTarget = null;
+  player.parryActiveTimer = 0;
+
+  const weapon = getWeaponForPlayer(player);
+  const ws = weapon.stats;
+  const pad = ARENA.MARGIN + 22;
+  let aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+  const hasTarget = Boolean(target && !target.dead && dist(player.x, player.y, target.x, target.y) <= 175);
+
+  if (hasTarget) {
+    const fromT = angleTo(target.x, target.y, player.x, player.y);
+    player.x = clamp(target.x + Math.cos(fromT) * 56, pad, ARENA.W - pad);
+    player.y = clamp(target.y + Math.sin(fromT) * 56, pad, ARENA.H - pad);
+    aimAngle = angleTo(player.x, player.y, target.x, target.y);
+    player.aimAngle = aimAngle;
+  }
+
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.activeSlashAngle = aimAngle;
+  player.activeSlashTimer = 0.16;
+  player.attackCd = Math.max(0.18, (ws.attackCooldown || 0.24) * 0.9);
+  player.invulnTimer = Math.max(player.invulnTimer || 0, 0.22);
+  player.sx = 1.32;
+  player.sy = 0.78;
+
+  const fxX = hasTarget ? target.x : (player.x + Math.cos(aimAngle) * 60);
+  const fxY = hasTarget ? target.y : (player.y + Math.sin(aimAngle) * 60);
+  state.audio?.playParryClang?.();
+  state.vfx?.spawnCutLine?.(fxX, fxY, aimAngle + 0.55, 210, '#ffcf56', 5.6);
+  state.vfx?.spawnCutLine?.(fxX, fxY, aimAngle - 0.55, 210, '#ffffff', 4.6);
+  state.vfx?.spawnFloatingText?.(fxX, fxY - 46, '一闪!', '#c98a18', 1.38);
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const rawDmg = dmgStats.baseDamage * 1.85;
+  let hitCount = 0;
+
+  if (hasTarget) {
+    damageEnemy(state, target, rawDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      postureFlat: 32,
+      hitstop: 0.085,
+      knockback: 220,
+      angle: aimAngle,
+      isSlash: true
+    });
+    hitCount = 1;
+  } else {
+    const hits = executeSlashAreaHit(state, player.x, player.y, aimAngle, (ws.slashRadius || 118) * 1.15, 1.24, rawDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      postureFlat: 32,
+      hitstop: 0.085,
+      knockback: 220
+    });
+    hitCount = hits.length;
+  }
+
+  return { ok: true, hitCount, target: hasTarget ? target : null };
+}
+
+function performPlayerExecution(state, target) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead || !target || target.dead) return { ok: false, dealt: 0, killed: false };
+
+  const pad = ARENA.MARGIN + 22;
+  const fromT = angleTo(target.x, target.y, player.x, player.y);
+  player.x = clamp(target.x + Math.cos(fromT) * 52, pad, ARENA.W - pad);
+  player.y = clamp(target.y + Math.sin(fromT) * 52, pad, ARENA.H - pad);
+
+  const aimAngle = angleTo(player.x, player.y, target.x, target.y);
+  player.aimAngle = aimAngle;
+  player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
+  player.execTimer = 0.22;
+  player.invulnTimer = Math.max(player.invulnTimer || 0, 0.32);
+  player.parryActiveTimer = 0;
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
+  player.sx = 1.38;
+  player.sy = 0.72;
+
+  addHitstop(state, 0.11);
+  if (typeof state.audio?.playExecutionSlash === 'function') {
+    state.audio.playExecutionSlash();
+  } else {
+    state.audio?.playMeatCleave?.(true, 3);
+  }
+  state.vfx?.spawnCutLine?.(target.x, target.y, aimAngle + 0.62, 240, '#dc2626', 6.4);
+  state.vfx?.spawnCutLine?.(target.x, target.y, aimAngle - 0.62, 240, '#ffffff', 5.0);
+  state.vfx?.spawnShockwave?.(target.x, target.y, 160, '#dc2626', 6.2);
+  state.vfx?.spawnFloatingText?.(target.x, target.y - 54, '断风处决!', '#dc2626', 1.48);
+  addScreenShake(state, 13.5, aimAngle);
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const heavyBase = dmgStats.baseDamage * 1.38;
+  let res;
+
+  if (!target.isBoss && !target.eliteAffix && target.hp <= target.maxHp * 0.65) {
+    const execDmg = Math.max(target.hp + 50, Math.round(heavyBase * 3.2));
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      isExecution: true,
+      exactDamage: execDmg,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  } else if (!target.isBoss) {
+    const execDmg = Math.round(heavyBase * 3.2);
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  } else {
+    const rawBossExec = Math.round(heavyBase * 2.8 * dmgStats.critMult);
+    const execDmg = Math.min(rawBossExec, Math.round(target.maxHp * 0.18));
+    res = damageEnemy(state, target, execDmg, {
+      isHeavy: true,
+      isExecution: true,
+      exactDamage: execDmg,
+      forceCrit: true,
+      ignoreArmor: true,
+      ignoreFrontalBlock: true,
+      isSlash: true,
+      angle: aimAngle,
+      hitstop: 0
+    });
+  }
+
+  // Immediately reset target posture after execution
+  target.postureBrokenTimer = 0;
+  target.posture = 0;
+  if (!target.dead) {
+    target.state = target.isBoss ? 'idle' : 'recover';
+    target.stateTimer = 0.45;
+  }
+
+  // Outward crowd control blast (160px radius, ~220px displacement impulse)
+  const others = getAllTargets(state);
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (!o || o === target || o.dead || o.isBoss) continue;
+    if (dist(target.x, target.y, o.x, o.y) <= 160 + (o.radius || 22)) {
+      const a = angleTo(target.x, target.y, o.x, o.y);
+      o.vx = (o.vx || 0) + Math.cos(a) * 680;
+      o.vy = (o.vy || 0) + Math.sin(a) * 680;
+      o.stunnedTimer = Math.max(o.stunnedTimer || 0, 0.45);
+    }
+  }
+
+  // Restore 50% of Iai recharge progress (consumes 0 Iai charges)
+  if (player.iaiCharges < player.iaiMaxCharges) {
+    const refund = (player.iaiMaxCooldown || 4.8) * 0.50;
+    player.iaiCooldownTimer = (player.iaiCooldownTimer || player.iaiMaxCooldown || 4.8) - refund;
+    if (player.iaiCooldownTimer <= 0) {
+      const overflow = -player.iaiCooldownTimer;
+      player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+      player.iaiCooldownTimer = player.iaiCharges < player.iaiMaxCharges
+        ? Math.max(0.05, (player.iaiMaxCooldown || 4.8) - overflow)
+        : 0;
+    }
+  }
+
+  return { ok: true, dealt: res.dealt, killed: res.killed, target };
+}
+
+function performPlayerIai(state) {
+  ensureCombatArrays(state);
+  const player = state && state.player;
+  if (!player || player.dead) return { ok: false };
+
+  const weapon = getWeaponForPlayer(player);
+  const ws = weapon.stats;
+  const pal = weapon.palette;
+  const isFreeChainDash = (ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < ws.iaiMultiDash;
+  if (!isFreeChainDash && (player.iaiCharges || 0) <= 0) return { ok: false };
+  if ((player.iaiTravelTimer || 0) > 0) return { ok: false };
+
+  const aimAngle = player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI);
+
+  // Consume charge & manage Murasame 2-stage free chain window
+  if (!isFreeChainDash) {
+    player.iaiCharges -= 1;
+    if ((player.iaiCooldownTimer || 0) <= 0) {
+      player.iaiCooldownTimer = player.iaiMaxCooldown || ws.iaiCooldown;
+    }
+    if ((ws.iaiMultiDash || 1) >= 2) {
+      player.iaiChainWindow = 0.85;
+      player.iaiChainCount = 1;
+    }
+  } else {
+    player.iaiChainCount = (player.iaiChainCount || 0) + 1;
+    if (player.iaiChainCount >= ws.iaiMultiDash) {
+      player.iaiChainWindow = 0;
+      player.iaiChainCount = 0;
+    }
+  }
+  const chainDmgMult = isFreeChainDash ? 0.85 : 1.0;
 
   const distMult = hasRelic(state, 'white_feather') ? 1.15 : 1.0;
   const dashDist = (ws.iaiDistance || 292) * distMult;
@@ -12074,29 +12924,44 @@ function performPlayerIai(state) {
   const endX = clamp(startX + Math.cos(aimAngle) * dashDist, ARENA.MARGIN + 24, ARENA.W - ARENA.MARGIN - 24);
   const endY = clamp(startY + Math.sin(aimAngle) * dashDist, ARENA.MARGIN + 24, ARENA.H - ARENA.MARGIN - 24);
 
-  // Record Murasame multi-dash window
-  if ((ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) <= 0) {
-    player.iaiChainWindow = 0.72;
-    player.iaiChainCount = 1;
-  } else if ((player.iaiChainWindow || 0) > 0) {
-    player.iaiChainCount = (player.iaiChainCount || 0) + 1;
-    if (player.iaiChainCount >= (ws.iaiMultiDash || 1)) {
-      player.iaiChainWindow = 0;
-      player.iaiChainCount = 0;
+  // Compute Iai base damage (consuming Mumei Sword Intent while preserving 0.5 remainder!)
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  let intentMult = 1.0;
+  let intentStacks = 0;
+  let isFullIntent = false;
+  if (ws.chargeIai) {
+    const stacks = Math.floor(player.swordIntent || 0);
+    if (stacks >= 1) {
+      intentStacks = stacks;
+      intentMult = 1 + stacks * 0.28;
+      player.swordIntent = Math.max(0, Number((player.swordIntent - stacks).toFixed(4)));
+      isFullIntent = stacks >= 5;
+      state.vfx?.spawnFloatingText?.(
+        endX,
+        endY - 46,
+        isFullIntent ? '倾意 · 断空!' : `倾意 x${stacks}!`,
+        isFullIntent ? '#dc2626' : '#c98a18',
+        isFullIntent ? 1.42 : 1.24
+      );
     }
   }
 
-  // Teleport with invulnerability & trail afterimages
+  // Physical 3-stage travel setup (no instant teleport!)
   player.iaiStartX = startX;
   player.iaiStartY = startY;
   player.iaiEndX = endX;
   player.iaiEndY = endY;
-  player.iaiDashTimer = 0.14;
+  player.iaiTravelMax = 0.065;
+  player.iaiTravelTimer = 0.065;
+  player.iaiBrakeMax = 0.085;
+  player.iaiBrakeTimer = 0;
+  player._iaiSheathePlayed = false;
+  player._iaiFullIntent = isFullIntent;
+  player.iaiDashTimer = 0.15;
   player.invulnTimer = Math.max(player.invulnTimer || 0, 0.34);
   player.sheatheTimer = 0.42;
   player.guardGlintTimer = 0.28;
-  player.x = endX;
-  player.y = endY;
+  player.parryActiveTimer = 0;
   player.facing = Math.cos(aimAngle) >= -0.05 ? 1 : -1;
   player.lungeVx = Math.cos(aimAngle) * 180;
   player.lungeVy = Math.sin(aimAngle) * 180;
@@ -12105,8 +12970,7 @@ function performPlayerIai(state) {
 
   // VFX & audio
   state.audio?.playIaiDash?.();
-  state.audio?.playSheatheClick?.();
-  state.vfx?.spawnIaiRibbon?.(startX, startY, endX, endY, pal.iaiColor || '#df4c6b');
+  state.vfx?.spawnIaiRibbon?.(startX, startY, endX, endY, isFullIntent ? '#dc2626' : (pal.iaiColor || '#df4c6b'));
   for (let i = 0; i < 4; i++) {
     const t = i / 4;
     state.vfx?.spawnAfterimage?.(
@@ -12118,34 +12982,68 @@ function performPlayerIai(state) {
     );
   }
   state.vfx?.applyWindImpulse?.(endX, endY, aimAngle, 185, 360);
-  addScreenShake(state, 5.2, aimAngle);
+  addScreenShake(state, isFullIntent ? 8.5 : 5.2, aimAngle);
 
-  // Compute Iai base damage (consuming Mumei Sword Intent if present!)
-  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
-  let intentMult = 1.0;
-  if (ws.chargeIai && (player.swordIntent || 0) >= 1) {
-    const stacks = Math.floor(player.swordIntent);
-    intentMult = 1 + stacks * 0.22;
-    player.swordIntent = 0;
-    state.vfx?.spawnFloatingText?.(endX, endY - 46, `倾意 x${stacks}!`, '#c98a18', 1.24);
-  }
+  // Immediately sweep projectiles & breakable props along dash path
+  sweepIaiSegmentCut(state, startX, startY, endX, endY, aimAngle, isFullIntent);
 
   const bloodLv = getPerkLevel(state, 'blood_sakura_iai');
-  const iaiBaseDmg = Math.round(dmgStats.baseDamage * (ws.iaiDamageMult || 1.85) * intentMult);
+  const iaiBaseDmg = Math.round(dmgStats.baseDamage * (ws.iaiDamageMult || 1.85) * intentMult * chainDmgMult);
+  const hitPad = isFullIntent ? 64 : COMBAT_PHYSICS.IAI_HIT_RADIUS_PAD;
 
   // Queue staggered delayed X-slashes along dash line
   const liveTargets = getAllTargets(state);
   const queued = queueIaiDelayedCuts(startX, startY, endX, endY, aimAngle, liveTargets, state.delayedCuts, {
     baseDamage: iaiBaseDmg,
-    iaiColor: pal.iaiColor || '#df4c6b',
-    bloodSakuraLv: bloodLv
+    iaiColor: isFullIntent ? '#dc2626' : (pal.iaiColor || '#df4c6b'),
+    bloodSakuraLv: bloodLv,
+    hitPad
   });
 
-  // Iai Resonance 3: piercing 2+ enemies immediately refunds 1 charge!
-  if (getResonanceTier(state, 'iai') >= 3 && queued.length >= 2) {
-    player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
-    if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
-    state.vfx?.spawnFloatingText?.(endX, endY - 56, '残月返锋!', '#dc4a4a', 1.18);
+  // Full 5-stack Sword Intent transformation: 60% posture shatter + 165px cross vacuum shockwave
+  if (isFullIntent) {
+    for (let i = 0; i < queued.length; i++) {
+      const t = queued[i].enemy;
+      if (t && !t.dead) {
+        applyPostureDamage(state, t, Math.round((t.maxPosture || 60) * 0.60), 'iai');
+      }
+    }
+    const vacRadius = 165;
+    const vacDmg = Math.round(dmgStats.baseDamage * 1.15);
+    addHitstop(state, 0.095);
+    state.vfx?.spawnCutLine?.(endX, endY, aimAngle + Math.PI * 0.25, 230, '#dc2626', 6.2);
+    state.vfx?.spawnCutLine?.(endX, endY, aimAngle - Math.PI * 0.25, 230, '#ffffff', 4.8);
+    state.vfx?.spawnShockwave?.(endX, endY, vacRadius, '#dc2626', 6.5);
+    const allT = getAllTargets(state);
+    for (let i = 0; i < allT.length; i++) {
+      const t = allT[i];
+      if (!t || t.dead) continue;
+      if (dist(endX, endY, t.x, t.y) <= vacRadius + (t.radius || 22)) {
+        damageEnemy(state, t, vacDmg, {
+          ignoreArmor: true,
+          isProc: true,
+          isIai: true,
+          hitstop: 0,
+          angle: angleTo(endX, endY, t.x, t.y)
+        });
+      }
+    }
+  }
+
+  // Iai Resonance 3: refund on >=2 pierced OR broken Boss, AND spawn 4 radiating homing sakura petals
+  if (getResonanceTier(state, 'iai') >= 3) {
+    const hitBrokenBoss = queued.some((c) => c.enemy && c.enemy.isBoss && (c.enemy.postureBrokenTimer || 0) > 0);
+    if (queued.length >= 2 || hitBrokenBoss) {
+      player.iaiCharges = Math.min(player.iaiMaxCharges, player.iaiCharges + 1);
+      if (player.iaiCharges >= player.iaiMaxCharges) player.iaiCooldownTimer = 0;
+      state.vfx?.spawnFloatingText?.(endX, endY - 56, '残月返锋!', '#dc4a4a', 1.18);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = aimAngle + (Math.PI * 2 * i) / 4;
+      spawnHomingPetal(state, endX, endY, a, Math.round(dmgStats.baseDamage * 0.32), {
+        color: pal.iaiColor || '#f48fb1'
+      });
+    }
   }
 
   // Swallow Shadow Iai: residual path slash after 0.28s
@@ -12206,17 +13104,18 @@ function performPlayerIai(state) {
     }
   }
 
-  // Iai Talismans perk (+ Ink Resonance 3 extra talisman & orbit cooldown refresh)
+  // Iai Talismans perk (+ Ink Resonance 3: 2 homing slow talismans & orbit sword hitCds reset)
   const talismanLv = getPerkLevel(state, 'iai_talismans');
   const inkRes3 = getResonanceTier(state, 'ink') >= 3;
   if (talismanLv > 0 || inkRes3) {
-    const count = (talismanLv > 0 ? [0, 2, 3, 4][talismanLv] : 0) + (inkRes3 ? 1 : 0);
+    const count = (talismanLv > 0 ? [0, 2, 3, 4][talismanLv] : 0) + (inkRes3 ? 2 : 0);
     const ratio = talismanLv >= 2 ? 0.58 : 0.42;
     const tDmg = Math.round(dmgStats.baseDamage * ratio * getInkDamageMult(state));
     for (let i = 0; i < count; i++) {
       const a = aimAngle + Math.PI + ((i - (count - 1) * 0.5) * 0.42);
       spawnInkTalisman(state, startX, startY, a, tDmg, {
-        slowEnemy: talismanLv >= 1,
+        slowEnemy: talismanLv >= 1 || inkRes3,
+        slowDur: inkRes3 ? 1.2 : 0,
         staggerEnemy: talismanLv >= 2,
         pierce: talismanLv >= 3 ? 1 : 0,
         explodeAtEnd: talismanLv >= 3
@@ -12229,7 +13128,7 @@ function performPlayerIai(state) {
     }
   }
 
-  return { ok: true, hitCount: queued.length, startX, startY, endX, endY };
+  return { ok: true, hitCount: queued.length, startX, startY, endX, endY, isFullIntent, intentStacks, isFreeChainDash };
 }
 
 function updateDelayedCuts(state, dt) {
@@ -12256,9 +13155,14 @@ function updateDelayedCuts(state, dt) {
       const ws = getWeaponForPlayer(player).stats;
       dmg = ws.baseDamage * (ws.iaiDamageMult || 1.85);
     }
-    if (iaiRes2) dmg *= 1.22;
+    if (iaiRes2) dmg *= 1.25;
     if (hasLacquer) dmg *= 1.25;
     if (bloodLv > 0) dmg *= 1 + [0, 0.20, 0.35, 0.55][bloodLv];
+
+    if (player && !player._iaiSheathePlayed) {
+      player._iaiSheathePlayed = true;
+      state.audio?.playSheatheClick?.();
+    }
 
     const cutLen = bloodLv >= 2 ? 220 : 165;
     state.audio?.playIaiDetonate?.(order);
@@ -12337,10 +13241,21 @@ function initRoomCombatBuffs(state) {
   const unyieldingLv = getPerkLevel(state, 'unyielding_stance');
   let startShield = 0;
   if (unyieldingLv >= 2) startShield += unyieldingLv >= 3 ? 35 : 20;
-  if (getResonanceTier(state, 'heavy') >= 2) startShield += 12;
+  if (getResonanceTier(state, 'heavy') >= 2) startShield += 15;
   if (startShield > 0) {
     player.shield = Math.max(player.shield || 0, startShield);
   }
+
+  player.crimsonRes3KillsThisRoom = 0;
+  player.crimsonRes3Cd = 0;
+  player.thunderRefundCd = 0;
+  player.riposteWindow = 0;
+  player.riposteTarget = null;
+  player.perfectDodgeBuffTimer = 0;
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
 }
 
 function updateCombatExtras(state, dt, timeSec) {
@@ -12653,6 +13568,7 @@ function updateCombatExtras(state, dt, timeSec) {
 
 __modules["src/gameplay/player.js"] = function(__exports, __require) {
 Object.defineProperty(__exports, "createPlayer", { enumerable: true, get: function() { return createPlayer; } });
+Object.defineProperty(__exports, "bufferPlayerAction", { enumerable: true, get: function() { return bufferPlayerAction; } });
 Object.defineProperty(__exports, "updatePlayer", { enumerable: true, get: function() { return updatePlayer; } });
 /**
  * HAKUJU: Blade of Drifting Petals
@@ -12663,7 +13579,7 @@ Object.defineProperty(__exports, "updatePlayer", { enumerable: true, get: functi
 const { ARENA, COMBAT_PHYSICS } = __require("src/core/constants.js");
 const { clamp, lerp, dist, angleTo } = __require("src/core/math.js");
 const { getWeaponById } = __require("src/data/weapons.js");
-const { getPerkLevel, hasRelic, getResonanceTier, getPlayerDamageStats, performPlayerSlash, performPlayerIai, triggerPerfectDodge } = __require("src/gameplay/combat.js");
+const { getPerkLevel, hasRelic, getResonanceTier, getAllTargets, getParryWindowBounds, getPlayerDamageStats, performPlayerSlash, performPlayerIai, performDashThrustSlash, performRiposteSlash, performPlayerExecution, findExecutableTarget, sweepIaiSegmentCut, triggerPerfectDodge } = __require("src/gameplay/combat.js");
 
 function createPlayer(weapon, metaBonuses = {}) {
   const w = (weapon && weapon.stats) ? weapon : getWeaponById(typeof weapon === 'string' ? weapon : 'yukibashiri');
@@ -12715,15 +13631,38 @@ function createPlayer(weapon, metaBonuses = {}) {
     iaiStartY: startY,
     iaiEndX: startX,
     iaiEndY: startY,
+    iaiTravelTimer: 0,
+    iaiTravelMax: 0.065,
+    iaiBrakeTimer: 0,
+    iaiBrakeMax: 0.085,
+    _iaiSheathePlayed: false,
+    _iaiFullIntent: false,
     sheatheTimer: 0,
     guardGlintTimer: 0,
     dashCd: 0,
     dashTimer: 0,
     dashVx: 0,
     dashVy: 0,
+    postDashWindow: 0,
+    perfectDodgeBuffTimer: 0,
     invulnTimer: 0,
     perfectDodgeCd: 0,
-    inputBuffer: { action: null, timer: 0 },
+    moveInputX: 0,
+    moveInputY: 0,
+    parryActiveTimer: 0,
+    parryCancelLockout: 0,
+    chargeTimer: 0,
+    chargeHoldTime: 0,
+    isCharging: false,
+    chargeReadySignaled: false,
+    wasAttackHeld: false,
+    riposteWindow: 0,
+    riposteTarget: null,
+    execTimer: 0,
+    thunderRefundCd: 0,
+    crimsonRes3Cd: 0,
+    crimsonRes3KillsThisRoom: 0,
+    inputBuffer: { action: null, timer: 0, priority: 0 },
     swordIntent: 0,
     maxSwordIntent: 5,
     stillWaterTimer: 0,
@@ -12800,12 +13739,47 @@ function updatePlayerGaitAndScarf(player, isMoving, dt, timeSec) {
   }
 }
 
-function bufferPlayerAction(player, action) {
+const INPUT_PRIORITIES = {
+  dash: 4,
+  iai: 3,
+  charge_release: 2,
+  slash: 1
+};
+
+function clearInputBuffer(player) {
   if (!player.inputBuffer || typeof player.inputBuffer !== 'object') {
-    player.inputBuffer = { action: null, timer: 0 };
+    player.inputBuffer = { action: null, timer: 0, priority: 0 };
+    return;
   }
-  player.inputBuffer.action = action;
-  player.inputBuffer.timer = COMBAT_PHYSICS.INPUT_BUFFER_SEC;
+  player.inputBuffer.action = null;
+  player.inputBuffer.timer = 0;
+  player.inputBuffer.priority = 0;
+}
+
+function resetChargeState(player) {
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
+}
+
+function bufferPlayerAction(player, action) {
+  if (!player || !action) return;
+  if (!player.inputBuffer || typeof player.inputBuffer !== 'object') {
+    player.inputBuffer = { action: null, timer: 0, priority: 0 };
+  }
+  const newPriority = INPUT_PRIORITIES[action] || 0;
+  if (
+    player.inputBuffer.timer <= 0 ||
+    !player.inputBuffer.action ||
+    newPriority >= (player.inputBuffer.priority || 0)
+  ) {
+    player.inputBuffer = {
+      action,
+      timer: COMBAT_PHYSICS.INPUT_BUFFER_SEC,
+      priority: newPriority
+    };
+  }
 }
 
 function performEvadeDash(player, moveX, moveY, state) {
@@ -12892,6 +13866,7 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
   player.iaiCooldown = effIaiCd;
 
   // Tick timers
+  const prevDashTimer = player.dashTimer || 0;
   if (player.attackCd > 0) player.attackCd = Math.max(0, player.attackCd - safeDt);
   if (player.comboTimer > 0) {
     player.comboTimer = Math.max(0, player.comboTimer - safeDt);
@@ -12906,8 +13881,28 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
   if (player.guardGlintTimer > 0) player.guardGlintTimer = Math.max(0, player.guardGlintTimer - safeDt);
   if (player.dashCd > 0) player.dashCd = Math.max(0, player.dashCd - safeDt);
   if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - safeDt);
+  if ((player.postDashWindow || 0) > 0) player.postDashWindow = Math.max(0, player.postDashWindow - safeDt);
+  if (prevDashTimer > 0 && player.dashTimer <= 0) {
+    player.postDashWindow = 0.14;
+  }
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - safeDt);
   if (player.perfectDodgeCd > 0) player.perfectDodgeCd = Math.max(0, player.perfectDodgeCd - safeDt);
+  if ((player.perfectDodgeBuffTimer || 0) > 0) {
+    player.perfectDodgeBuffTimer = Math.max(0, player.perfectDodgeBuffTimer - safeDt);
+  }
+  if ((player.parryActiveTimer || 0) > 0) {
+    player.parryActiveTimer = Math.max(0, player.parryActiveTimer - safeDt);
+  }
+  if ((player.parryCancelLockout || 0) > 0) {
+    player.parryCancelLockout = Math.max(0, player.parryCancelLockout - safeDt);
+  }
+  if ((player.riposteWindow || 0) > 0) {
+    player.riposteWindow = Math.max(0, player.riposteWindow - safeDt);
+    if (player.riposteWindow <= 0) player.riposteTarget = null;
+  }
+  if ((player.execTimer || 0) > 0) player.execTimer = Math.max(0, player.execTimer - safeDt);
+  if ((player.thunderRefundCd || 0) > 0) player.thunderRefundCd = Math.max(0, player.thunderRefundCd - safeDt);
+  if ((player.crimsonRes3Cd || 0) > 0) player.crimsonRes3Cd = Math.max(0, player.crimsonRes3Cd - safeDt);
   if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - safeDt);
   if (player.invincibleFlash > 0) player.invincibleFlash = Math.max(0, player.invincibleFlash - safeDt);
   if (player.stillWaterTimer > 0) {
@@ -12935,7 +13930,7 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
     player.iaiCooldownTimer = 0;
   }
 
-  // Directional movement input
+  // Directional movement input (stored BEFORE slash execution for vector-coupled lunges)
   let mx = typeof inp.moveX === 'number' ? inp.moveX : ((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
   let my = typeof inp.moveY === 'number' ? inp.moveY : ((inp.down ? 1 : 0) - (inp.up ? 1 : 0));
   const mLen = Math.hypot(mx, my);
@@ -12943,6 +13938,8 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
     mx /= mLen;
     my /= mLen;
   }
+  player.moveInputX = mx;
+  player.moveInputY = my;
 
   // Aim angle from pointer world coords or explicit angle or move vector
   if (typeof inp.aimAngle === 'number' && Number.isFinite(inp.aimAngle)) {
@@ -12953,42 +13950,153 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
     player.aimAngle = Math.atan2(my, mx);
   }
 
-  // Buffer actions for ultra-responsive combat feel
-  if (inp.iaiPressed) {
-    bufferPlayerAction(player, 'iai');
-  } else if (inp.dashPressed) {
-    bufferPlayerAction(player, 'dash');
-  } else if (inp.attackPressed) {
-    bufferPlayerAction(player, 'slash');
+  // Three-stage physical Iai traversal (travel -> brake -> recover)
+  if ((player.iaiTravelTimer || 0) > 0) {
+    player.iaiTravelTimer = Math.max(0, player.iaiTravelTimer - safeDt);
+    const progress = clamp(1 - player.iaiTravelTimer / Math.max(0.001, player.iaiTravelMax || 0.065), 0, 1);
+    const ease = 1 - Math.pow(1 - progress, 3);
+    const prevX = player.x;
+    const prevY = player.y;
+    player.x = lerp(player.iaiStartX, player.iaiEndX, ease);
+    player.y = lerp(player.iaiStartY, player.iaiEndY, ease);
+
+    const pal = (player.weapon && player.weapon.palette) || {};
+    state.vfx?.spawnAfterimage?.(player.x, player.y, player.facing, pal.iaiColor || '#3b6ea8', player.bobY || 0);
+    sweepIaiSegmentCut(state, prevX, prevY, player.x, player.y, player.aimAngle, Boolean(player._iaiFullIntent));
+
+    if (player.iaiTravelTimer <= 0) {
+      player.x = player.iaiEndX;
+      player.y = player.iaiEndY;
+      player.iaiBrakeTimer = player.iaiBrakeMax || 0.085;
+      player.guardGlintTimer = 0.26;
+      if (!player._iaiSheathePlayed) {
+        player._iaiSheathePlayed = true;
+        state.audio?.playSheatheClick?.();
+      }
+    }
+  } else if ((player.iaiBrakeTimer || 0) > 0) {
+    player.iaiBrakeTimer = Math.max(0, player.iaiBrakeTimer - safeDt);
   }
 
+  // Tick existing input buffer before processing new presses this frame
   if (player.inputBuffer && player.inputBuffer.timer > 0) {
     player.inputBuffer.timer = Math.max(0, player.inputBuffer.timer - safeDt);
-    if (player.inputBuffer.timer <= 0) player.inputBuffer.action = null;
+    if (player.inputBuffer.timer <= 0) clearInputBuffer(player);
   }
 
-  // Execute buffered or held actions
-  const buffered = player.inputBuffer?.action;
-  if (buffered === 'iai' && player.iaiCharges > 0 && player.iaiDashTimer <= 0) {
-    player.inputBuffer.action = null;
-    player.inputBuffer.timer = 0;
-    performPlayerIai(state);
-  } else if (buffered === 'dash' && player.dashCd <= 0 && player.iaiDashTimer <= 0) {
-    player.inputBuffer.action = null;
-    player.inputBuffer.timer = 0;
-    performEvadeDash(player, mx, my, state);
-  } else if ((buffered === 'slash' || inp.attackHeld) && player.attackCd <= 0 && player.iaiDashTimer <= 0) {
-    if (buffered === 'slash') {
-      player.inputBuffer.action = null;
-      player.inputBuffer.timer = 0;
+  // Buffer discrete presses by priority (dash:4 > iai:3 > charge_release:2 > slash:1)
+  if (inp.iaiPressed) bufferPlayerAction(player, 'iai');
+  if (inp.dashPressed) bufferPlayerAction(player, 'dash');
+
+  // Hold-to-Charge Heavy with anti-hold parry protection
+  if (inp.attackPressed) {
+    bufferPlayerAction(player, 'slash');
+    resetChargeState(player);
+  }
+  if (inp.attackHeld) {
+    player.chargeHoldTime = (player.chargeHoldTime || 0) + safeDt;
+    if (player.chargeHoldTime >= 0.14 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0) {
+      player.isCharging = true;
+      player.parryActiveTimer = 0;
+      player.chargeTimer = (player.chargeTimer || 0) + safeDt;
+      if (player.chargeTimer >= 0.30 && !player.chargeReadySignaled) {
+        player.chargeReadySignaled = true;
+        state.audio?.playChargeReady?.();
+        state.vfx?.spawnShockwave?.(player.x, player.y, 44, '#e8a934', 2.4);
+      }
+      if (player.chargeTimer >= 0.75) {
+        bufferPlayerAction(player, 'charge_release');
+        resetChargeState(player);
+      }
     }
-    performPlayerSlash(state, false);
+  } else if (player.wasAttackHeld) {
+    if (player.isCharging && player.chargeTimer >= 0.30) {
+      bufferPlayerAction(player, 'charge_release');
+    }
+    resetChargeState(player);
+  }
+  player.wasAttackHeld = Boolean(inp.attackHeld);
+
+  // Reactive parry cancel during attackCd > 0
+  if (
+    inp.attackPressed &&
+    player.attackCd > 0 &&
+    (player.parryCancelLockout || 0) <= 0 &&
+    (player.iaiTravelTimer || 0) <= 0 &&
+    (player.execTimer || 0) <= 0
+  ) {
+    const parryBounds = getParryWindowBounds(state);
+    const targets = getAllTargets(state);
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t || t.dead || !t.parryable) continue;
+      if (dist(player.x, player.y, t.x, t.y) <= 195) {
+        if (t.parryWindowActive || (t.parryRingProgress || 0) >= parryBounds.min) {
+          player.attackCd = 0;
+          player.parryCancelLockout = 0.24;
+          break;
+        }
+      }
+    }
+  }
+
+  // Execute buffered actions in strict priority order
+  const canChainIai = (ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < (ws.iaiMultiDash || 1);
+  const inLockedAnim = (player.iaiTravelTimer || 0) > 0 || (player.execTimer || 0) > 0;
+  const buffered = player.inputBuffer?.action;
+
+  if (buffered === 'dash' && player.dashCd <= 0 && !inLockedAnim) {
+    player.iaiBrakeTimer = 0;
+    player.iaiDashTimer = 0;
+    resetChargeState(player);
+    clearInputBuffer(player);
+    performEvadeDash(player, mx, my, state);
+  } else if (buffered === 'iai' && !inLockedAnim) {
+    const execTarget = findExecutableTarget(state, 200);
+    if (execTarget) {
+      clearInputBuffer(player);
+      resetChargeState(player);
+      performPlayerExecution(state, execTarget);
+    } else if (player.iaiCharges > 0 || canChainIai) {
+      clearInputBuffer(player);
+      resetChargeState(player);
+      performPlayerIai(state);
+    }
+  } else if (buffered === 'charge_release' && !inLockedAnim) {
+    clearInputBuffer(player);
+    player.parryActiveTimer = 0;
+    performPlayerSlash(state, true, { isEdgePress: false, isChargedHeavy: true });
+  } else if (buffered === 'slash' && !inLockedAnim) {
+    const execTarget = findExecutableTarget(state, 145);
+    if (execTarget) {
+      clearInputBuffer(player);
+      performPlayerExecution(state, execTarget);
+    } else if ((player.riposteWindow || 0) > 0) {
+      clearInputBuffer(player);
+      performRiposteSlash(state, player.riposteTarget);
+    } else if ((player.dashTimer || 0) > 0 || (player.postDashWindow || 0) > 0) {
+      clearInputBuffer(player);
+      performDashThrustSlash(state);
+    } else if (player.attackCd <= 0) {
+      clearInputBuffer(player);
+      player.parryActiveTimer = COMBAT_PHYSICS.PLAYER_PARRY_FRAMES_SEC ?? 0.12;
+      performPlayerSlash(state, false, { isEdgePress: true });
+    }
+  } else if (
+    inp.attackHeld &&
+    !player.isCharging &&
+    player.attackCd <= 0 &&
+    !inLockedAnim &&
+    (player.dashTimer || 0) <= 0
+  ) {
+    player.parryActiveTimer = 0;
+    performPlayerSlash(state, false, { isEdgePress: false });
   }
 
   // Compute movement speed with relic/perk/resonance bonuses
   let moveSpeed = ws.moveSpeed || 318;
   if (hasRelic(state, 'wind_chime')) moveSpeed *= 1.10;
-  if (getResonanceTier(state, 'wind') >= 3) moveSpeed *= 1.12;
+  if (getResonanceTier(state, 'wind') >= 3) moveSpeed *= 1.14;
   if (getPerkLevel(state, 'still_water') >= 2 && player.stillWaterTimer > 0) moveSpeed *= 1.15;
 
   // Exponential lunge impulse damping (Math.pow(0.0004, dt))
@@ -12998,24 +14106,31 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
   if (Math.abs(player.lungeVx) < 2) player.lungeVx = 0;
   if (Math.abs(player.lungeVy) < 2) player.lungeVy = 0;
 
-  if (player.dashTimer > 0) {
+  if ((player.iaiTravelTimer || 0) > 0 || (player.execTimer || 0) > 0) {
+    player.vx = 0;
+    player.vy = 0;
+  } else if (player.dashTimer > 0) {
     player.vx = player.dashVx;
     player.vy = player.dashVy;
     if (Math.random() < 0.42) {
       const pal = (player.weapon && player.weapon.palette) || {};
       state.vfx?.spawnAfterimage?.(player.x, player.y, player.facing, pal.scarfColor || '#3b6ea8', player.bobY || 0);
     }
+    player.x += player.vx * safeDt;
+    player.y += player.vy * safeDt;
   } else {
-    const slowFactor = player.activeSlashTimer > 0 ? 0.52 : 1.0;
+    let slowFactor = 1.0;
+    if ((player.iaiBrakeTimer || 0) > 0) slowFactor = 0.35;
+    else if (player.isCharging) slowFactor = 0.78;
+    else if (player.activeSlashTimer > 0) slowFactor = 0.75;
     player.vx = mx * moveSpeed * slowFactor + player.lungeVx;
     player.vy = my * moveSpeed * slowFactor + player.lungeVy;
+    player.x += player.vx * safeDt;
+    player.y += player.vy * safeDt;
   }
 
-  player.x += player.vx * safeDt;
-  player.y += player.vy * safeDt;
-
   // Update facing when idle-moving
-  if (player.activeSlashTimer <= 0) {
+  if (player.activeSlashTimer <= 0 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0) {
     if (Math.abs(mx) > 0.08) {
       player.facing = mx > 0 ? 1 : -1;
     } else if (typeof inp.mouseWorldX === 'number') {
@@ -13028,8 +14143,8 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
     }
   }
 
-  // Push out of unbroken solid props
-  if (state && Array.isArray(state.props)) {
+  // Push out of unbroken solid props (skip while phasing through Iai travel)
+  if ((player.iaiTravelTimer || 0) <= 0 && state && Array.isArray(state.props)) {
     for (let i = 0; i < state.props.length; i++) {
       const p = state.props[i];
       if (!p || p.broken || p.destroyed || p.type === 'dummy') continue;
@@ -13050,7 +14165,7 @@ function updatePlayer(player, input, state, dt, timeSec = 0) {
   player.x = clamp(player.x, pad, ARENA.W - pad);
   player.y = clamp(player.y, pad, ARENA.H - pad);
 
-  const isMoving = mLen > 0.08 && player.dashTimer <= 0;
+  const isMoving = mLen > 0.08 && player.dashTimer <= 0 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0;
   updatePlayerGaitAndScarf(player, isMoving, safeDt, timeSec);
 }
 
@@ -13069,7 +14184,7 @@ Object.defineProperty(__exports, "updateProjectiles", { enumerable: true, get: f
 
 const { ARENA, COMBAT_PHYSICS } = __require("src/core/constants.js");
 const { clamp, lerp, dist, angleTo, angleDiff, rand } = __require("src/core/math.js");
-const { getAllTargets, getPerkLevel, damageEnemy, damagePlayer, damageProp, explodeBomber, triggerWallSlam, applyPostureDamage } = __require("src/gameplay/combat.js");
+const { getAllTargets, getPerkLevel, damageEnemy, damagePlayer, damageProp, explodeBomber, triggerWallSlam, applyPostureDamage, triggerParrySuccess } = __require("src/gameplay/combat.js");
 
 let _enemyIdCounter = 1;
 
@@ -13278,7 +14393,10 @@ function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
     spiralAngle: rand(0, Math.PI * 2),
     thrustLine: null,
     bomberExploded: false,
-    attackHasHit: false
+    attackHasHit: false,
+    strafeDir: Math.random() < 0.5 ? 1 : -1,
+    dashElapsed: 0,
+    fuseProgress: 0
   };
 }
 
@@ -13311,7 +14429,21 @@ function spawnEnemyProjectile(state, opts) {
   return proj;
 }
 
-function updateSingleEnemyAI(e, player, state, dt, timeSec) {
+const MELEE_TOKEN_TYPES = new Set(['ronin', 'samurai', 'ninja', 'lancer']);
+
+function strafeMeleeWait(e, toPlayer, d, moveSpd, dt) {
+  const strafeSign = e.strafeDir || 1;
+  const strafeA = toPlayer + strafeSign * Math.PI * 0.5;
+  let radial = 0;
+  if (d > 135) radial = 0.55;
+  else if (d < 95) radial = -0.55;
+  const tvx = (Math.cos(strafeA) * 0.85 + Math.cos(toPlayer) * radial) * moveSpd;
+  const tvy = (Math.sin(strafeA) * 0.85 + Math.sin(toPlayer) * radial) * moveSpd;
+  e.vx = lerp(e.vx, tvx, dt * 6);
+  e.vy = lerp(e.vy, tvy, dt * 6);
+}
+
+function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) {
   const dx = player.x - e.x;
   const dy = player.y - e.y;
   const d = Math.hypot(dx, dy) || 0.001;
@@ -13349,7 +14481,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.19;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 440;
         e.vy = Math.sin(e.aimAngle) * 440;
         state.audio?.playWhoosh?.(0);
@@ -13360,31 +14496,50 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 44) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.55;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 82) {
+      if (d <= 122 && e.attackCd <= 0) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = 0.72 / frenziedRate;
+          e.parryRingProgress = 0;
+          e.vx *= 0.25;
+          e.vy *= 0.25;
+        }
+      } else if (d > 82) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 6);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 6);
-      }
-      if (d <= 122 && e.attackCd <= 0) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-        e.stateTimer = 0.72 / frenziedRate;
-        e.parryRingProgress = 0;
-        e.vx *= 0.25;
-        e.vy *= 0.25;
       }
     }
   } else if (e.type === 'samurai') {
@@ -13397,7 +14552,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.24;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 320;
         e.vy = Math.sin(e.aimAngle) * 320;
         state.audio?.playWhoosh?.(2);
@@ -13408,31 +14567,50 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 62) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.85;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 88) {
+      if (d <= 128 && e.attackCd <= 0) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = 0.92 / frenziedRate;
+          e.parryRingProgress = 0;
+          e.vx = 0;
+          e.vy = 0;
+        }
+      } else if (d > 88) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 4.5);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 4.5);
-      }
-      if (d <= 128 && e.attackCd <= 0) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-        e.stateTimer = 0.92 / frenziedRate;
-        e.parryRingProgress = 0;
-        e.vx = 0;
-        e.vy = 0;
       }
     }
   } else if (e.type === 'talisman') {
@@ -13493,23 +14671,41 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.22;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 620;
         e.vy = Math.sin(e.aimAngle) * 620;
         state.vfx?.spawnAfterimage?.(e.x, e.y, e.facing, '#2c4c57', 0);
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 36) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.42;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
@@ -13530,13 +14726,19 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
           }
           e.attackCd = e.baseAtkCd * 0.78;
         } else if (d <= 250) {
-          e.state = 'windup';
-          e.aimAngle = toPlayer;
-          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-          e.stateTimer = 0.58 / frenziedRate;
-          e.parryRingProgress = 0;
-          e.vx *= 0.15;
-          e.vy *= 0.15;
+          if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+            e.attackCd = rand(0.25, 0.50);
+            strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+          } else {
+            if (tokenBudget) tokenBudget.active += 1;
+            e.state = 'windup';
+            e.aimAngle = toPlayer;
+            e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+            e.stateTimer = 0.58 / frenziedRate;
+            e.parryRingProgress = 0;
+            e.vx *= 0.15;
+            e.vy *= 0.15;
+          }
         }
       }
     }
@@ -13596,6 +14798,7 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
             ownerId: e.id
           });
         }
+        state.audio?.playThunderDrumWarning?.();
         e.state = 'recover';
         e.stateTimer = 0.60;
         e.attackCd = e.baseAtkCd;
@@ -13634,7 +14837,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'charge';
         e.stateTimer = 0.36;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.thrustLine = null;
         e.vx = Math.cos(e.aimAngle) * 760;
         e.vy = Math.sin(e.aimAngle) * 760;
@@ -13642,42 +14849,95 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'charge') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 36) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.72;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 260) {
+      if (e.attackCd <= 0 && d <= 390) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.stateTimer = 0.88 / frenziedRate;
+          e.vx = 0;
+          e.vy = 0;
+        }
+      } else if (d > 260) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 5);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 5);
       } else if (d < 150) {
         e.vx = lerp(e.vx, -Math.cos(toPlayer) * moveSpd * 0.7, dt * 5);
         e.vy = lerp(e.vy, -Math.sin(toPlayer) * moveSpd * 0.7, dt * 5);
       }
-      if (e.attackCd <= 0 && d <= 390) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.stateTimer = 0.88 / frenziedRate;
-        e.vx = 0;
-        e.vy = 0;
-      }
     }
   } else if (e.type === 'bomber') {
-    // Relentlessly sprints toward player carrying red-sealed sake bomb
-    e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 7);
-    e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 7);
-    if (d <= e.radius + 30) {
-      e.dead = true;
-      e.hp = 0;
-      explodeBomber(state, e);
+    if (e.state === 'fuse_windup') {
+      e.vx *= Math.pow(0.02, dt);
+      e.vy *= Math.pow(0.02, dt);
+      e.stateTimer -= dt;
+      e.fuseProgress = clamp(1 - e.stateTimer / 0.26, 0, 1);
+      if (e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+      }
+    } else if (e.state === 'kicked') {
+      e.stateTimer -= dt;
+      e.fuseProgress = 1;
+      let hitOther = false;
+      if (Array.isArray(state.enemies)) {
+        for (let k = 0; k < state.enemies.length; k++) {
+          const o = state.enemies[k];
+          if (!o || o === e || o.dead || o.isDummy) continue;
+          if (dist(e.x, e.y, o.x, o.y) <= (e.radius || 21) + (o.radius || 22) + 10) {
+            hitOther = true;
+            break;
+          }
+        }
+      }
+      if (hitOther || e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+      }
+    } else {
+      // Relentlessly sprints toward player carrying red-sealed sake bomb
+      e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 7);
+      e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 7);
+      if (d <= e.radius + 36) {
+        e.state = 'fuse_windup';
+        e.stateTimer = 0.26;
+        e.fuseProgress = 0;
+        e.vx *= 0.15;
+        e.vy *= 0.15;
+        state.audio?.playWhoosh?.(1);
+      }
     }
   }
 
@@ -13689,6 +14949,23 @@ function updateEnemies(state, dt, timeSec = 0) {
   const player = state.player;
   const safeDt = clamp(dt || 0.016, 0, 0.05);
   const pad = ARENA.MARGIN + 24;
+
+  // Count active melee attackers for Attack Token System
+  let activeMeleeCount = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const en = state.enemies[i];
+    if (!en || en.dead) continue;
+    if (
+      MELEE_TOKEN_TYPES.has(en.type)
+      && (en.state === 'windup' || en.state === 'dash_strike' || en.state === 'charge')
+      && (en.postureBrokenTimer || 0) <= 0
+      && (en.stunnedTimer || 0) <= 0
+    ) {
+      activeMeleeCount += 1;
+    }
+  }
+  const maxMeleeTokens = 2 + ((state.run?.shuraDepth || 0) > 0 ? 1 : 0);
+  const tokenBudget = { active: activeMeleeCount, max: maxMeleeTokens };
 
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
@@ -13740,32 +15017,57 @@ function updateEnemies(state, dt, timeSec = 0) {
       e.attackCd = Math.max(0, e.attackCd - safeDt);
     }
 
-    // Run AI only if not staggered or stunned and player exists
-    if (player && !player.dead && e.postureBrokenTimer <= 0 && e.stunnedTimer <= 0) {
-      updateSingleEnemyAI(e, player, state, safeDt, timeSec);
+    // Kicked bombers always continue flight countdown and collide with other enemies
+    const isKickedBomber = e.type === 'bomber' && e.state === 'kicked';
+    if (isKickedBomber) {
+      e.stateTimer -= safeDt;
+      e.fuseProgress = 1;
+      let hitOther = false;
+      for (let k = 0; k < state.enemies.length; k++) {
+        const o = state.enemies[k];
+        if (!o || o === e || o.dead || o.isDummy) continue;
+        if (dist(e.x, e.y, o.x, o.y) <= (e.radius || 21) + (o.radius || 22) + 10) {
+          hitOther = true;
+          break;
+        }
+      }
+      if (hitOther || e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+        continue;
+      }
+    } else if (player && !player.dead && e.postureBrokenTimer <= 0 && e.stunnedTimer <= 0) {
+      // Run AI only if not staggered or stunned and player exists
+      updateSingleEnemyAI(e, player, state, safeDt, timeSec, tokenBudget);
+      if (e.dead) continue;
     }
 
     // Separation force between living enemies so silhouettes stay crisp
-    for (let j = i + 1; j < state.enemies.length; j++) {
-      const o = state.enemies[j];
-      if (!o || o.dead || o.isDummy) continue;
-      const dx = e.x - o.x;
-      const dy = e.y - o.y;
-      const d = Math.hypot(dx, dy);
-      const minD = (e.radius || 22) + (o.radius || 22) + 8;
-      if (d > 0.001 && d < minD) {
-        const push = (minD - d) * 4.5 * safeDt;
-        const nx = dx / d;
-        const ny = dy / d;
-        e.x += nx * push;
-        e.y += ny * push;
-        o.x -= nx * push;
-        o.y -= ny * push;
+    if (!isKickedBomber) {
+      for (let j = i + 1; j < state.enemies.length; j++) {
+        const o = state.enemies[j];
+        if (!o || o.dead || o.isDummy || (o.type === 'bomber' && o.state === 'kicked')) continue;
+        const dx = e.x - o.x;
+        const dy = e.y - o.y;
+        const d = Math.hypot(dx, dy);
+        const minD = (e.radius || 22) + (o.radius || 22) + 8;
+        if (d > 0.001 && d < minD) {
+          const push = (minD - d) * 4.5 * safeDt;
+          const nx = dx / d;
+          const ny = dy / d;
+          e.x += nx * push;
+          e.y += ny * push;
+          o.x -= nx * push;
+          o.y -= ny * push;
+        }
       }
     }
 
     // Move & apply velocity damping
-    const damp = (e.state === 'dash_strike' || e.state === 'charge') ? Math.pow(0.28, safeDt) : Math.pow(0.06, safeDt);
+    const damp = isKickedBomber
+      ? Math.pow(0.75, safeDt)
+      : ((e.state === 'dash_strike' || e.state === 'charge') ? Math.pow(0.28, safeDt) : Math.pow(0.06, safeDt));
     const prevSpeed = Math.hypot(e.vx || 0, e.vy || 0);
     e.x += (e.vx || 0) * safeDt;
     e.y += (e.vy || 0) * safeDt;
@@ -13774,28 +15076,39 @@ function updateEnemies(state, dt, timeSec = 0) {
 
     // Wall-slam detection against arena boundaries
     let slammed = false;
+    let hitBoundary = false;
     let slamNormal = 0;
     if (e.x < pad) {
       e.x = pad;
+      hitBoundary = true;
       slammed = prevSpeed > 180 && e.vx < -120;
       slamNormal = 0;
       e.vx = Math.abs(e.vx) * 0.35;
     } else if (e.x > ARENA.W - pad) {
       e.x = ARENA.W - pad;
+      hitBoundary = true;
       slammed = prevSpeed > 180 && e.vx > 120;
       slamNormal = Math.PI;
       e.vx = -Math.abs(e.vx) * 0.35;
     }
     if (e.y < pad) {
       e.y = pad;
+      hitBoundary = true;
       slammed = slammed || (prevSpeed > 180 && e.vy < -120);
       slamNormal = Math.PI * 0.5;
       e.vy = Math.abs(e.vy) * 0.35;
     } else if (e.y > ARENA.H - pad) {
       e.y = ARENA.H - pad;
+      hitBoundary = true;
       slammed = slammed || (prevSpeed > 180 && e.vy > 120);
       slamNormal = -Math.PI * 0.5;
       e.vy = -Math.abs(e.vy) * 0.35;
+    }
+    if (isKickedBomber && hitBoundary) {
+      e.dead = true;
+      e.hp = 0;
+      explodeBomber(state, e);
+      continue;
     }
     if (slammed) {
       triggerWallSlam(state, e, prevSpeed, slamNormal);
@@ -13803,6 +15116,7 @@ function updateEnemies(state, dt, timeSec = 0) {
 
     // Collide & slam into arena props (lantern, sake_jar, rock)
     if (Array.isArray(state.props)) {
+      let explodedOnProp = false;
       for (let k = 0; k < state.props.length; k++) {
         const p = state.props[k];
         if (!p || p.broken || p.destroyed || p.type === 'dummy') continue;
@@ -13811,6 +15125,13 @@ function updateEnemies(state, dt, timeSec = 0) {
         const d = Math.hypot(dx, dy);
         const minD = (e.radius || 22) + (p.radius || 22);
         if (d > 0.001 && d < minD) {
+          if (isKickedBomber) {
+            e.dead = true;
+            e.hp = 0;
+            explodeBomber(state, e);
+            explodedOnProp = true;
+            break;
+          }
           const push = minD - d;
           const nx = dx / d;
           const ny = dy / d;
@@ -13822,6 +15143,7 @@ function updateEnemies(state, dt, timeSec = 0) {
           }
         }
       }
+      if (explodedOnProp) continue;
     }
   }
 }
@@ -13940,7 +15262,7 @@ function updateProjectiles(state, dt, timeSec = 0) {
           postureFlat: p.reflected ? 22 : 0
         });
 
-        if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, 1.8);
+        if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, p.slowDur || 1.8);
         if (p.staggerEnemy && !enemy.dead && !enemy.isBoss) {
           enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, 0.45);
           applyPostureDamage(state, enemy, 12, 'ink_talisman');
@@ -14025,8 +15347,8 @@ Object.defineProperty(__exports, "updateBoss", { enumerable: true, get: function
  */
 
 const { ARENA, COMBAT_PHYSICS } = __require("src/core/constants.js");
-const { clamp, lerp, dist, angleTo, pointToSegmentDist, rand } = __require("src/core/math.js");
-const { damagePlayer, addScreenShake } = __require("src/gameplay/combat.js");
+const { clamp, lerp, dist, angleTo, angleDiff, pointToSegmentDist, rand } = __require("src/core/math.js");
+const { damagePlayer, addScreenShake, triggerParrySuccess } = __require("src/gameplay/combat.js");
 
 const BOSS_CATALOG = {
   fujiwara: {
@@ -14127,7 +15449,8 @@ function spawnBoss(bossId, actScale = 1) {
     judgementLines: [],
     aimAngle: 0,
     spiralAngle: 0,
-    attackHasHit: false
+    attackHasHit: false,
+    dashElapsed: 0
   };
 }
 
@@ -14321,8 +15644,11 @@ function updateFujiwara(boss, player, state, dt) {
     if (boss.stateTimer <= 0) {
       boss.state = 'sakura_lunge_dash';
       boss.stateTimer = 0.22;
+      boss.dashElapsed = 0;
       boss.attackHasHit = false;
-      boss.parryable = false;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.vx = Math.cos(boss.aimAngle) * 760;
       boss.vy = Math.sin(boss.aimAngle) * 760;
       state.audio?.playWhoosh?.(2);
@@ -14333,12 +15659,28 @@ function updateFujiwara(boss, player, state, dt) {
     }
   } else if (boss.state === 'sakura_lunge_dash') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 54) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
       boss.subStep += 1;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       if (boss.subStep < (p2 ? 2 : 3)) {
         boss.state = 'sakura_lunge_windup';
@@ -14476,7 +15818,10 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
     if (boss.stateTimer <= 0) {
       boss.state = 'parasol_dash';
       boss.stateTimer = 0.28;
-      boss.parryable = false;
+      boss.dashElapsed = 0;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.attackHasHit = false;
       boss.vx = Math.cos(boss.aimAngle) * 790;
       boss.vy = Math.sin(boss.aimAngle) * 790;
@@ -14484,11 +15829,27 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
     }
   } else if (boss.state === 'parasol_dash') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 48) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       boss.state = 'idle';
       boss.stateTimer = p2 ? 0.78 : 1.05;
@@ -14596,7 +15957,10 @@ function updateKyogetsu(boss, player, state, dt) {
     if (boss.stateTimer <= 0) {
       boss.state = 'parry_flurry_strike';
       boss.stateTimer = 0.18;
-      boss.parryable = false;
+      boss.dashElapsed = 0;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.attackHasHit = false;
       boss.vx = Math.cos(boss.aimAngle) * 720;
       boss.vy = Math.sin(boss.aimAngle) * 720;
@@ -14608,11 +15972,27 @@ function updateKyogetsu(boss, player, state, dt) {
     }
   } else if (boss.state === 'parry_flurry_strike') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 58) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       boss.subStep += 1;
       if (boss.parryChainRemaining > 0) {
@@ -14792,6 +16172,7 @@ function ensureRunContainers(run) {
   if (typeof run.postureDmgMult !== 'number') run.postureDmgMult = 1;
   if (typeof run.iaiCooldownMult !== 'number') run.iaiCooldownMult = 1;
   if (typeof run.freeRerolls !== 'number') run.freeRerolls = 0;
+  if (typeof run.rerollsLeft !== 'number') run.rerollsLeft = 0;
   if (typeof run.shield !== 'number') run.shield = 0;
   if (typeof run.maxHp !== 'number') run.maxHp = 100;
   if (typeof run.hp !== 'number') run.hp = run.maxHp;
@@ -15046,7 +16427,7 @@ const SHRINE_EVENTS = [
         apply: (run) => {
           const heal = Math.round((run.maxHp || 100) * 0.2);
           adjustHp(run, heal);
-          run.freeRerolls = (run.freeRerolls || 0) + 1;
+          run.rerollsLeft = (run.rerollsLeft || 0) + 1;
           addSilver(run, 35);
           return `晨风卷走最后一线湿气。回复 ${heal} 生命，获 1 次免费重随与 35 纹银。`;
         }
@@ -15305,6 +16686,14 @@ function generateShopInventory(runState) {
       healPct: 0.45,
       shieldBonus: 15,
       sold: false
+    },
+    rerollTokenItem: {
+      id: 'fate_slip',
+      name: '逆命签',
+      description: '战后悟道心法重铸次数 +1。',
+      cost: 45,
+      rerollGain: 1,
+      sold: false
     }
   };
 }
@@ -15429,22 +16818,28 @@ function buildArenaProps(nodeType, actIndex) {
 }
 
 /**
- * 生成 5 列分支幕次节点图，确保从第 0 列出发必定可达第 4 列首领且无孤立节点。
+ * 生成 7 列分支幕次节点图（Col 0 -> Col 6），确保从第 0 列出发必定可达第 6 列首领且无孤立节点。
  */
-function generateActMap(actIndex = 0) {
+function generateActMap(actIndex = 0, shuraDepth = 0) {
   const safeActIdx = Math.max(0, Math.min(ACTS.length - 1, actIndex % ACTS.length));
   const act = ACTS[safeActIdx];
 
-  const col1Types = shuffle(['combat', Math.random() < 0.62 ? 'elite' : 'shrine']);
-  const col2Pool = shuffle([
-    'teahouse',
-    'shop',
-    Math.random() < 0.55 ? 'shrine' : 'combat'
-  ]);
-  const col3Types = shuffle([
-    'elite',
-    Math.random() < 0.5 ? 'teahouse' : 'shop'
-  ]);
+  const col1Types = Math.random() < 0.25
+    ? shuffle(['combat', 'shrine'])
+    : ['combat', 'combat'];
+  const col2Types = shuffle(['combat', 'elite', 'shrine']);
+  const col3Types = shuffle(['shop', 'teahouse', 'combat']);
+  const col4Types = shuffle(['elite', 'combat', Math.random() < 0.5 ? 'combat' : 'shrine']);
+  const col5Types = (shuraDepth > 0 && Math.random() < 0.5)
+    ? shuffle(['elite', Math.random() < 0.5 ? 'teahouse' : 'shop'])
+    : shuffle(['teahouse', 'shop']);
+
+  const c2MiddleNext = Math.random() < 0.5
+    ? [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`]
+    : [`a${actIndex}_c3_r1`, `a${actIndex}_c3_r2`];
+  const c3MiddleNext = Math.random() < 0.5
+    ? [`a${actIndex}_c4_r0`, `a${actIndex}_c4_r1`]
+    : [`a${actIndex}_c4_r1`, `a${actIndex}_c4_r2`];
 
   const nodes = [
     // Col 0: 起始战斗
@@ -15476,42 +16871,42 @@ function generateActMap(actIndex = 0) {
       nextIds: [`a${actIndex}_c2_r1`, `a${actIndex}_c2_r2`],
       cleared: false
     },
-    // Col 2: 三线中庭
+    // Col 2: 三线前庭
     {
       id: `a${actIndex}_c2_r0`,
       col: 2,
       row: 0,
-      type: col2Pool[0],
-      label: NODE_LABELS[col2Pool[0]],
-      nextIds: [`a${actIndex}_c3_r0`],
+      type: col2Types[0],
+      label: NODE_LABELS[col2Types[0]],
+      nextIds: [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`],
       cleared: false
     },
     {
       id: `a${actIndex}_c2_r1`,
       col: 2,
       row: 1,
-      type: col2Pool[1],
-      label: NODE_LABELS[col2Pool[1]],
-      nextIds: [`a${actIndex}_c3_r0`, `a${actIndex}_c3_r1`],
+      type: col2Types[1],
+      label: NODE_LABELS[col2Types[1]],
+      nextIds: c2MiddleNext,
       cleared: false
     },
     {
       id: `a${actIndex}_c2_r2`,
       col: 2,
       row: 2,
-      type: col2Pool[2],
-      label: NODE_LABELS[col2Pool[2]],
-      nextIds: [`a${actIndex}_c3_r1`],
+      type: col2Types[2],
+      label: NODE_LABELS[col2Types[2]],
+      nextIds: [`a${actIndex}_c3_r1`, `a${actIndex}_c3_r2`],
       cleared: false
     },
-    // Col 3: 决战前夜
+    // Col 3: 三线中庭（休整与市集）
     {
       id: `a${actIndex}_c3_r0`,
       col: 3,
       row: 0,
       type: col3Types[0],
       label: NODE_LABELS[col3Types[0]],
-      nextIds: [`a${actIndex}_c4_r0`],
+      nextIds: [`a${actIndex}_c4_r0`, `a${actIndex}_c4_r1`],
       cleared: false
     },
     {
@@ -15520,13 +16915,69 @@ function generateActMap(actIndex = 0) {
       row: 1,
       type: col3Types[1],
       label: NODE_LABELS[col3Types[1]],
-      nextIds: [`a${actIndex}_c4_r0`],
+      nextIds: c3MiddleNext,
       cleared: false
     },
-    // Col 4: 幕次首领
+    {
+      id: `a${actIndex}_c3_r2`,
+      col: 3,
+      row: 2,
+      type: col3Types[2],
+      label: NODE_LABELS[col3Types[2]],
+      nextIds: [`a${actIndex}_c4_r1`, `a${actIndex}_c4_r2`],
+      cleared: false
+    },
+    // Col 4: 三线深庭
     {
       id: `a${actIndex}_c4_r0`,
       col: 4,
+      row: 0,
+      type: col4Types[0],
+      label: NODE_LABELS[col4Types[0]],
+      nextIds: [`a${actIndex}_c5_r0`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c4_r1`,
+      col: 4,
+      row: 1,
+      type: col4Types[1],
+      label: NODE_LABELS[col4Types[1]],
+      nextIds: [`a${actIndex}_c5_r0`, `a${actIndex}_c5_r1`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c4_r2`,
+      col: 4,
+      row: 2,
+      type: col4Types[2],
+      label: NODE_LABELS[col4Types[2]],
+      nextIds: [`a${actIndex}_c5_r1`],
+      cleared: false
+    },
+    // Col 5: 决战前夜
+    {
+      id: `a${actIndex}_c5_r0`,
+      col: 5,
+      row: 0,
+      type: col5Types[0],
+      label: NODE_LABELS[col5Types[0]],
+      nextIds: [`a${actIndex}_c6_r0`],
+      cleared: false
+    },
+    {
+      id: `a${actIndex}_c5_r1`,
+      col: 5,
+      row: 1,
+      type: col5Types[1],
+      label: NODE_LABELS[col5Types[1]],
+      nextIds: [`a${actIndex}_c6_r0`],
+      cleared: false
+    },
+    // Col 6: 幕次首领
+    {
+      id: `a${actIndex}_c6_r0`,
+      col: 6,
       row: 0,
       type: 'boss',
       label: act.bossName,
@@ -15551,7 +17002,20 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
         ]
       ];
     }
-    return [
+    if (col === 1) {
+      return [
+        [
+          { type: 'ronin', count: 2 + depthBoost },
+          { type: 'talisman', count: 1 }
+        ],
+        [
+          { type: 'ronin', count: 2 + depthBoost },
+          { type: 'talisman', count: 1 },
+          { type: 'bomber', count: 1 }
+        ]
+      ];
+    }
+    const waves = [
       [
         { type: 'ronin', count: 2 + depthBoost },
         { type: 'talisman', count: 2 }
@@ -15559,9 +17023,17 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
       [
         { type: 'samurai', count: 1 },
         { type: 'ronin', count: 2 },
-        { type: 'bomber', count: 1 + (col >= 2 ? 1 : 0) }
+        { type: 'bomber', count: 1 + (col >= 3 ? 1 : 0) }
       ]
     ];
+    if (col >= 4) {
+      waves.push([
+        { type: 'lancer', count: 1 },
+        { type: 'samurai', count: 1 },
+        { type: 'talisman', count: 1 + (shuraDepth > 0 ? 1 : 0) }
+      ]);
+    }
+    return waves;
   }
 
   if (actIdx === 1) {
@@ -15583,32 +17055,37 @@ function makeActCombatWaves(actIdx, col, shuraDepth) {
         { type: 'bomber', count: 1 }
       ]);
     }
+    if (col >= 4) {
+      waves[2].push({ type: 'monk', count: 1 });
+    }
     return waves;
   }
 
   // actIdx >= 2: 云海白玉天坛精锐混编
+  const lateBoost = col >= 4 ? 1 : 0;
   return [
     [
-      { type: 'lancer', count: 2 },
+      { type: 'lancer', count: 2 + (col >= 5 ? 1 : 0) },
       { type: 'talisman', count: 2 + depthBoost }
     ],
     [
       { type: 'monk', count: 1 },
-      { type: 'parasol', count: 1 },
-      { type: 'ninja', count: 2 }
+      { type: 'parasol', count: 1 + (col >= 4 && shuraDepth > 0 ? 1 : 0) },
+      { type: 'ninja', count: 2 + lateBoost }
     ],
     [
-      { type: 'samurai', count: 1 + (shuraDepth > 0 ? 1 : 0) },
-      { type: 'lancer', count: 1 },
+      { type: 'samurai', count: 1 + (shuraDepth > 0 || col >= 4 ? 1 : 0) },
+      { type: 'lancer', count: 1 + (col >= 3 ? 1 : 0) },
       { type: 'bomber', count: 1 }
     ]
   ];
 }
 
-function makeEliteWaves(actIdx, shuraDepth) {
+function makeEliteWaves(actIdx, col, shuraDepth) {
   const affixA = pick(ELITE_AFFIXES);
   const affixB = pick(ELITE_AFFIXES.filter((a) => a !== affixA)) || affixA;
   const extra = Math.min(2, Math.floor(shuraDepth / 2));
+  const lateElite = col >= 4 ? 1 : 0;
 
   if (actIdx === 0) {
     return [
@@ -15618,7 +17095,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
       ],
       [
         { type: 'lancer', count: 1, eliteAffix: affixB },
-        { type: 'ronin', count: 2 + extra },
+        { type: 'ronin', count: 2 + extra + lateElite },
         { type: 'bomber', count: 1 }
       ]
     ];
@@ -15628,11 +17105,11 @@ function makeEliteWaves(actIdx, shuraDepth) {
     return [
       [
         { type: 'parasol', count: 1, eliteAffix: affixA },
-        { type: 'ninja', count: 2 + extra }
+        { type: 'ninja', count: 2 + extra + lateElite }
       ],
       [
         { type: 'monk', count: 1, eliteAffix: affixB },
-        { type: 'lancer', count: 1 },
+        { type: 'lancer', count: 1 + (lateElite > 0 && shuraDepth > 0 ? 1 : 0) },
         { type: 'talisman', count: 2 }
       ]
     ];
@@ -15642,7 +17119,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
     [
       { type: 'monk', count: 1, eliteAffix: affixA },
       { type: 'parasol', count: 1, eliteAffix: affixB },
-      { type: 'ninja', count: 2 }
+      { type: 'ninja', count: 2 + lateElite }
     ],
     [
       { type: 'samurai', count: 1, eliteAffix: pick(ELITE_AFFIXES) },
@@ -15652,7 +17129,7 @@ function makeEliteWaves(actIdx, shuraDepth) {
     [
       { type: 'bomber', count: 1 + extra },
       { type: 'ninja', count: 2 },
-      { type: 'samurai', count: 1 }
+      { type: 'samurai', count: 1 + lateElite }
     ]
   ];
 }
@@ -15684,7 +17161,7 @@ function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', shuraDep
 
   if (nodeType === 'elite') {
     return {
-      waves: makeEliteWaves(safeAct, shuraDepth),
+      waves: makeEliteWaves(safeAct, col, shuraDepth),
       props,
       rewardSilver: Math.round((78 + safeAct * 24 + col * 8) * shuraSilverMult),
       rewardJade: Math.round(28 + safeAct * 12 + shuraJadeBonus)
@@ -15731,7 +17208,7 @@ const UI_NODE_META = {
   boss: { glyph: '首', label: '幕主' }
 };
 
-const UI_MAP_COL_LABELS = ['启程', '初阵', '分途', '绝境', '天阙'];
+const UI_MAP_COL_LABELS = ['启程', '初岔', '演武', '中庭', '恶战', '前夜', '天阙'];
 
 const UI_SPRITE_SLOTS = [
   { key: 'playerBodyPng', label: '剑士本体', group: '主角', glyph: '侍' },
@@ -15942,6 +17419,45 @@ function uiFormatDuration(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function uiGetKeybindPreset(save) {
+  return save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
+}
+
+function uiRenderTitleHintHtml(preset) {
+  if (preset === 'classic') {
+    return '<span class="hk-kbd">WASD</span> 移动 <span class="hk-kbd">左键/J</span> 斩击 <span class="hk-kbd">右键/Space/K</span> 居合 <span class="hk-kbd">Shift/L</span> 疾步';
+  }
+  return '<span class="hk-kbd">WASD</span> 移动 <span class="hk-kbd">左键/J</span> 斩击 <span class="hk-kbd">右键/K/E</span> 居合 <span class="hk-kbd">Space/Shift/L</span> 疾步';
+}
+
+function uiRenderHudHintHtml(preset) {
+  if (preset === 'classic') {
+    return '<span class="hk-kbd">左键</span> 斩击 <span class="hk-kbd">右键/Space</span> 居合 <span class="hk-kbd">Shift</span> 疾步';
+  }
+  return '<span class="hk-kbd">左键</span> 斩击 <span class="hk-kbd">右键/K/E</span> 居合 <span class="hk-kbd">Space/Shift</span> 疾步';
+}
+
+function uiRenderPauseLegendHtml(preset) {
+  if (preset === 'classic') {
+    return (
+      '<div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位（经典原版）</strong></div>' +
+      '<div><span class="hk-kbd">WASD</span> / 方向键：移动</div>' +
+      '<div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 长按蓄力重斩 · 弹反红圈</div>' +
+      '<div><span class="hk-kbd">右键</span> / <span class="hk-kbd">Space</span> / <span class="hk-kbd">K</span>：无敌居合穿刺 · 收刀迟爆</div>' +
+      '<div><span class="hk-kbd">Shift</span> / <span class="hk-kbd">L</span>：疾步闪避（擦弹触发子弹时间）</div>' +
+      '<div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>'
+    );
+  }
+  return (
+    '<div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位（现代标准）</strong></div>' +
+    '<div><span class="hk-kbd">WASD</span> / 方向键：移动</div>' +
+    '<div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 长按蓄力重斩 · 弹反红圈</div>' +
+    '<div><span class="hk-kbd">右键</span> / <span class="hk-kbd">K</span> / <span class="hk-kbd">E</span>：无敌居合穿刺 · 收刀迟爆</div>' +
+    '<div><span class="hk-kbd">Space</span> / <span class="hk-kbd">Shift</span> / <span class="hk-kbd">L</span>：疾步闪避（擦弹触发子弹时间）</div>' +
+    '<div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>'
+  );
+}
+
 class UIManager {
   constructor(rootEl, game) {
     this.rootEl = rootEl;
@@ -16141,7 +17657,7 @@ class UIManager {
       discoveredRelics: [],
       defeatedEnemies: {},
       stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto' }
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' }
     };
   }
 
@@ -16335,10 +17851,7 @@ class UIManager {
             <span>佩刀 ${unlockedCount}/${WEAPONS.length}</span>
           </div>
           <div class="hk-title-hint-pill hk-title-hints hk-glass-soft">
-            <span class="hk-kbd">WASD</span> 移动
-            <span class="hk-kbd">左键/J</span> 斩击
-            <span class="hk-kbd">右键/Space</span> 居合
-            <span class="hk-kbd">Shift</span> 疾步
+            ${uiRenderTitleHintHtml(uiGetKeybindPreset(save))}
           </div>
           <div class="hk-title-hint-pill hk-title-touch-hint hk-glass-soft">
             左手滑动移步 · 右下轻点斩击 / 居合 / 疾步
@@ -16559,16 +18072,16 @@ class UIManager {
     const nodes = uiNormalizeMapNodes(mapRaw);
     const currentNodeId = this.currentPayload?.currentNodeId ?? run?.currentNodeId ?? null;
 
-    // Group nodes by column (0..4) to compute clean SVG coordinates
-    const byCol = [[], [], [], [], []];
+    // Group nodes by column (0..6) to compute clean SVG coordinates
+    const byCol = [[], [], [], [], [], [], []];
     for (const node of nodes) {
-      const c = uiClamp(node.col ?? 0, 0, 4);
+      const c = uiClamp(node.col ?? 0, 0, 6);
       byCol[c].push(node);
     }
 
     const posMap = new Map();
-    const colX = [10, 30, 50, 70, 90];
-    for (let c = 0; c < 5; c++) {
+    const colX = [7, 21.3, 35.6, 50, 64.4, 78.7, 93];
+    for (let c = 0; c < 7; c++) {
       const list = byCol[c].sort((a, b) => (a.row ?? 0) - (b.row ?? 0));
       const count = list.length;
       list.forEach((node, idx) => {
@@ -16606,9 +18119,9 @@ class UIManager {
         const target = nodeMap.get(nid);
         const p2 = posMap.get(nid);
         if (!target || !p2) continue;
-        const x1 = p1.x * 10;
+        const x1 = p1.x * 12;
         const y1 = p1.y * 4.6;
-        const x2 = p2.x * 10;
+        const x2 = p2.x * 12;
         const y2 = p2.y * 4.6;
         const cx = (x1 + x2) / 2;
 
@@ -16731,7 +18244,7 @@ class UIManager {
                   <div class="hk-map-col-labels">
                     ${UI_MAP_COL_LABELS.map((lbl) => `<span>${lbl}</span>`).join('')}
                   </div>
-                  <svg class="hk-map-svg" viewBox="0 0 1000 460" preserveAspectRatio="none">${svgEdges}</svg>
+                  <svg class="hk-map-svg" viewBox="0 0 1200 460" preserveAspectRatio="none">${svgEdges}</svg>
                   <div class="hk-map-nodes-layer">${nodesHtml}</div>
                 </div>
               </div>
@@ -16818,8 +18331,8 @@ class UIManager {
             <div class="hk-bar-track is-thin" id="hud-shield-row" style="display:none;">
               <div class="hk-bar-fill is-shield-track" id="hud-shield-fill" style="width:0%"></div>
             </div>
-            <div class="hk-iai-row">
-              <span class="hk-iai-label">居合气槽</span>
+            <div class="hk-iai-row" id="hud-iai-row">
+              <span class="hk-iai-label" id="hud-iai-label">居合气槽</span>
               <div class="hk-iai-orbs" id="hud-iai-orbs"></div>
             </div>
             <div class="hk-intent-row" id="hud-intent-row" style="display:none;">
@@ -16903,9 +18416,7 @@ class UIManager {
 
         <div class="hk-hud-bottom-right">
           <div class="hk-hud-controls-hint hk-glass-soft" id="hud-controls-hint">
-            <span class="hk-kbd">左键</span> 斩击
-            <span class="hk-kbd">右键/Space</span> 居合
-            <span class="hk-kbd">Shift</span> 疾步
+            ${uiRenderHudHintHtml(uiGetKeybindPreset(this._getSave()))}
           </div>
         </div>
       </div>
@@ -16920,6 +18431,8 @@ class UIManager {
       shieldOverlay: this.screenLayer.querySelector('#hud-shield-overlay'),
       shieldRow: this.screenLayer.querySelector('#hud-shield-row'),
       shieldFill: this.screenLayer.querySelector('#hud-shield-fill'),
+      iaiRow: this.screenLayer.querySelector('#hud-iai-row'),
+      iaiLabel: this.screenLayer.querySelector('#hud-iai-label'),
       iaiOrbs: this.screenLayer.querySelector('#hud-iai-orbs'),
       intentRow: this.screenLayer.querySelector('#hud-intent-row'),
       intentText: this.screenLayer.querySelector('#hud-intent-text'),
@@ -17078,18 +18591,29 @@ class UIManager {
       }
     }
 
-    // Iai Charge Orbs
+    // Iai Charge Orbs & Murasame free chain highlight
     const maxCharges = Math.max(1, player.iaiMaxCharges ?? weapon?.stats?.iaiMaxCharges ?? 1);
     const charges = uiClamp(player.iaiCharges ?? maxCharges, 0, maxCharges);
     const cdTotal = Math.max(0.01, player.iaiCooldown ?? weapon?.stats?.iaiCooldown ?? 3.6);
     const cdTimer = Math.max(0, player.iaiCooldownTimer ?? 0);
     const frac = charges < maxCharges ? uiClamp(1 - cdTimer / cdTotal, 0, 1) : 0;
+    const iaiChainReady = (weapon?.stats?.iaiMultiDash || 1) >= 2
+      && (player.iaiChainWindow || 0) > 0
+      && (player.iaiChainCount || 0) < (weapon?.stats?.iaiMultiDash || 1);
 
     if (cache.maxCharges !== maxCharges) {
       cache.maxCharges = maxCharges;
       refs.iaiOrbs.innerHTML = Array.from({ length: maxCharges })
         .map(() => '<div class="hk-iai-orb"><div class="hk-iai-orb-fill"></div></div>')
         .join('');
+    }
+    if (cache.iaiChainReady !== iaiChainReady) {
+      cache.iaiChainReady = iaiChainReady;
+      refs.iaiRow?.classList.toggle('is-chain-ready', iaiChainReady);
+      refs.iaiOrbs?.classList.toggle('is-chain-ready', iaiChainReady);
+      if (refs.iaiLabel) {
+        refs.iaiLabel.textContent = iaiChainReady ? '折返就绪' : '居合气槽';
+      }
     }
     const orbEls = refs.iaiOrbs.children;
     for (let i = 0; i < orbEls.length; i++) {
@@ -17102,19 +18626,25 @@ class UIManager {
         if (orb.classList.contains('is-ready')) orb.classList.remove('is-ready');
         fill.style.width = i === charges ? `${Math.round(frac * 100)}%` : '0%';
       }
+      if (orb.classList.contains('is-chain-ready') !== iaiChainReady) {
+        orb.classList.toggle('is-chain-ready', iaiChainReady);
+      }
     }
 
     // Mumei Sword Intent Gauge
     const showIntent = Boolean(weapon?.stats?.chargeIai || (player.swordIntent ?? 0) > 0);
     const intentMax = player.maxSwordIntent ?? 5;
-    const intentVal = uiClamp(Math.floor(player.swordIntent ?? 0), 0, intentMax);
-    const intentKey = `${showIntent}:${intentVal}/${intentMax}`;
+    const intentRaw = uiClamp(Number(player.swordIntent ?? 0), 0, intentMax);
+    const intentRounded = Math.round(intentRaw * 2) / 2;
+    const intentDisplay = Number.isInteger(intentRounded) ? String(intentRounded) : intentRounded.toFixed(1);
+    const intentReady = intentRaw >= intentMax;
+    const intentKey = `${showIntent}:${intentDisplay}/${intentMax}:${intentReady}`;
     if (cache.intentKey !== intentKey) {
       cache.intentKey = intentKey;
       refs.intentRow.style.display = showIntent ? '' : 'none';
       if (showIntent) {
-        refs.intentText.textContent = `${intentVal} / ${intentMax}`;
-        refs.intentFill.style.width = `${(intentVal / intentMax) * 100}%`;
+        refs.intentText.textContent = intentReady ? `${intentDisplay} / ${intentMax} · 断空就绪` : `${intentDisplay} / ${intentMax}`;
+        refs.intentFill.style.width = `${uiClamp((intentRaw / Math.max(1, intentMax)) * 100, 0, 100)}%`;
       }
     }
 
@@ -17156,6 +18686,12 @@ class UIManager {
       refs.hud?.classList.toggle('is-dojo-mode', mode === 'dojo');
       refs.dojoBar.style.display = mode === 'dojo' ? 'flex' : 'none';
       refs.hints.style.display = (mode !== 'dojo' && save.settings?.showHints !== false) ? '' : 'none';
+    }
+
+    const kbPreset = uiGetKeybindPreset(save);
+    if (cache.keybindPreset !== kbPreset) {
+      cache.keybindPreset = kbPreset;
+      refs.hints.innerHTML = uiRenderHudHintHtml(kbPreset);
     }
 
     // Mute button icon
@@ -17285,7 +18821,7 @@ class UIManager {
     if (this.game?.runManager?.rerollPerks) {
       const res = this.game.runManager.rerollPerks();
       if (res === false || (res && res.ok === false)) {
-        this.showToast(res?.reason || '纹银不足，无法重随', 'vermilion');
+        this.showToast(res?.reason || '逆命重铸次数已用尽', 'vermilion');
       }
     } else if (this.game?.rerollPerks) {
       this.game.rerollPerks();
@@ -17297,9 +18833,9 @@ class UIManager {
     const run = this._getRun();
     const choices = this._getDraftChoices(this.currentPayload);
     const schoolCounts = uiSafeSchoolCounts(run);
-    const rerollCost = this.currentPayload?.rerollCost ?? run?.perkRerollCost ?? 45;
+    const rerollsLeft = run ? ((run.rerollsLeft ?? 0) + (run.freeRerolls ?? 0)) : (this.currentPayload?.rerollsLeft ?? 0);
     const silver = run?.silver ?? 0;
-    const canReroll = silver >= rerollCost && (this.currentPayload?.allowReroll !== false);
+    const canReroll = rerollsLeft > 0 && (this.currentPayload?.allowReroll !== false);
     const isDojo = run?.mode === 'dojo';
 
     const cardsHtml = choices.map((entry, idx) => {
@@ -17394,7 +18930,7 @@ class UIManager {
             <div class="hk-row">
               ${isDojo
                 ? '<button class="hk-btn hk-btn-ghost" data-action="close-draft">返回道场</button>'
-                : `<button class="hk-btn" data-action="reroll-perks" ${canReroll ? '' : 'disabled'}>重随 (${rerollCost} 银)</button>`
+                : `<button class="hk-btn" data-action="reroll-perks" ${canReroll ? '' : 'disabled'}>逆命重铸 (剩余 ${rerollsLeft} 次)</button>`
               }
               ${choices.length === 0
                 ? '<button class="hk-btn hk-btn-primary" data-action="close-draft">继续</button>'
@@ -17599,6 +19135,25 @@ class UIManager {
       `
       : '';
 
+    const token = inv.rerollTokenItem;
+    const tokenHtml = token
+      ? `
+        <div class="hk-shop-item ${token.sold || token.bought ? 'is-sold' : ''}">
+          <div class="hk-row">
+            <div class="hk-seal is-sm is-indigo">签</div>
+            <div>
+              <strong class="hk-serif">${uiEscapeHtml(token.name || '逆命签')}</strong>
+              <div class="hk-muted" style="font-size:0.82em;">${uiEscapeHtml(token.summary || `心法重铸次数 +${token.rerollGain || 1}`)}</div>
+            </div>
+          </div>
+          <button class="hk-btn hk-btn-sm" data-shop-cat="rerollToken" data-shop-idx="0" ${(!token.sold && !token.bought && silver >= (token.cost ?? 45)) ? '' : 'disabled'}>
+            ${(token.sold || token.bought) ? '已购罄' : `${token.cost ?? 45} 纹银购入`}
+          </button>
+        </div>
+      `
+      : '';
+
+    const suppliesHtml = healHtml + tokenHtml;
     const rerollCost = inv.rerollCost ?? 35;
 
     this.screenLayer.innerHTML = `
@@ -17617,7 +19172,7 @@ class UIManager {
           <div class="hk-modal-body">
             ${perksHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">心法秘卷</div><div class="hk-shop-grid">${perksHtml}</div></div>` : ''}
             ${relicsHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">传世遗物</div><div class="hk-shop-grid">${relicsHtml}</div></div>` : ''}
-            ${healHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">行旅补给</div><div class="hk-shop-grid">${healHtml}</div></div>` : ''}
+            ${suppliesHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">行旅补给</div><div class="hk-shop-grid">${suppliesHtml}</div></div>` : ''}
           </div>
           <div class="hk-modal-footer">
             <button class="hk-btn" data-action="shop-reroll" ${(this.game?.runManager?.rerollShop && silver >= rerollCost) ? '' : 'disabled'} style="${this.game?.runManager?.rerollShop ? '' : 'display:none;'}">
@@ -17781,6 +19336,14 @@ class UIManager {
         .map((_, idx) => `<span class="hk-level-pip ${idx < curLv ? 'is-active' : ''}"></span>`)
         .join('');
 
+      const preview = typeof up.effectText === 'function'
+        ? (curLv === 0
+            ? `下一级：${up.effectText(1)}`
+            : (isMax
+                ? `当前：${up.effectText(curLv)}`
+                : `当前：${up.effectText(curLv)} → 下一级：${up.effectText(curLv + 1)}`))
+        : '';
+
       return `
         <div class="hk-stele-card hk-sheen">
           <div class="hk-row" style="justify-content:space-between;">
@@ -17794,7 +19357,8 @@ class UIManager {
             ${isMax ? '<span class="hk-tag is-jade">已圆满</span>' : ''}
           </div>
           <div class="hk-level-pips">${pips}</div>
-          <div class="hk-muted" style="font-size:0.86em;line-height:1.55;">${uiEscapeHtml(up.desc || up.description || up.effectText || '')}</div>
+          <div class="hk-muted" style="font-size:0.86em;line-height:1.55;">${uiEscapeHtml(up.summary || '')}</div>
+          ${preview ? `<div class="hk-stele-preview">${uiEscapeHtml(preview)}</div>` : ''}
           <div style="margin-top:auto;">
             <button class="hk-btn ${canBuy ? 'hk-btn-indigo' : ''} hk-btn-sm" style="width:100%;" data-buy-stele="${uiEscapeHtml(up.id)}" ${canBuy ? '' : 'disabled'}>
               ${isMax ? '修为已满' : `凝炼 (${cost} 玉魂)`}
@@ -18039,8 +19603,9 @@ class UIManager {
    * ========================================================= */
   _renderPause() {
     const save = this._getSave();
-    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto' };
+    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' };
     const touchMode = settings.touchControlsMode || 'auto';
+    const keybindPreset = settings.keybindPreset === 'classic' ? 'classic' : 'modern';
     const fromTitle = this.pauseOrigin === 'title';
 
     const slotsHtml = UI_SPRITE_SLOTS.map((slot) => {
@@ -18114,13 +19679,15 @@ class UIManager {
                     <button type="button" class="hk-seg-btn ${touchMode === 'off' ? 'is-active' : ''}" data-touch-mode="off" aria-pressed="${touchMode === 'off' ? 'true' : 'false'}">关闭</button>
                   </div>
                 </div>
-                <div style="padding-top:6px;border-top:1px solid rgba(30,41,59,0.08);font-size:0.84em;color:var(--ink-muted);line-height:1.8;">
-                  <div><strong class="hk-serif" style="color:var(--ink-deep);">操刀键位</strong></div>
-                  <div><span class="hk-kbd">WASD</span> / 方向键：移动</div>
-                  <div><span class="hk-kbd">左键</span> / <span class="hk-kbd">J</span>：连段挥斩 · 弹反红圈 · 斩开符咒</div>
-                  <div><span class="hk-kbd">右键</span> / <span class="hk-kbd">Space</span>：无敌居合穿刺 · 收刀迟爆</div>
-                  <div><span class="hk-kbd">Shift</span>：疾步闪避（擦弹触发子弹时间）</div>
-                  <div class="hk-title-touch-note" style="margin-top:4px;color:var(--indigo);font-weight:600;">触屏操作：左手滑动摇杆移步 · 右下轻点斩击 / 居合 / 疾步</div>
+                <div class="hk-touch-setting-row">
+                  <span>操刀键位预设</span>
+                  <div class="hk-segmented is-two" role="group" aria-label="操刀键位预设">
+                    <button type="button" class="hk-seg-btn ${keybindPreset === 'modern' ? 'is-active' : ''}" data-keybind-preset="modern" aria-pressed="${keybindPreset === 'modern' ? 'true' : 'false'}">现代标准 (Space 闪避)</button>
+                    <button type="button" class="hk-seg-btn ${keybindPreset === 'classic' ? 'is-active' : ''}" data-keybind-preset="classic" aria-pressed="${keybindPreset === 'classic' ? 'true' : 'false'}">经典原版 (Space 居合)</button>
+                  </div>
+                </div>
+                <div id="pause-keybind-legend" style="padding-top:6px;border-top:1px solid rgba(30,41,59,0.08);font-size:0.84em;color:var(--ink-muted);line-height:1.8;">
+                  ${uiRenderPauseLegendHtml(keybindPreset)}
                 </div>
               </div>
               <div class="hk-settings-panel">
@@ -18208,6 +19775,30 @@ class UIManager {
         });
         applySettings();
         this.game?.setTouchControlsMode?.(nextMode);
+      });
+    });
+
+    const keybindBtns = this.screenLayer.querySelectorAll('[data-keybind-preset]');
+    const legendEl = this.screenLayer.querySelector('#pause-keybind-legend');
+    keybindBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPreset = btn.dataset.keybindPreset;
+        if (nextPreset !== 'modern' && nextPreset !== 'classic') return;
+        this._playUiClick();
+        settings.keybindPreset = nextPreset;
+        keybindBtns.forEach((el) => {
+          const isActive = el.dataset.keybindPreset === nextPreset;
+          el.classList.toggle('is-active', isActive);
+          el.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+        if (legendEl) {
+          legendEl.innerHTML = uiRenderPauseLegendHtml(nextPreset);
+        }
+        this._hudCache.keybindPreset = null;
+        if (this._hudRefs?.hints) {
+          this._hudRefs.hints.innerHTML = uiRenderHudHintHtml(nextPreset);
+        }
+        applySettings();
       });
     });
 
@@ -18543,11 +20134,21 @@ function getActThemeId(actIndex) {
   return act.id || 'act1_sakura';
 }
 
-function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat') {
-  const base = 1 + actIndex * 0.34 + shuraDepth * 0.42;
-  if (nodeType === 'elite') return Number((base * 1.16).toFixed(3));
-  if (nodeType === 'boss') return Number((base * 1.12).toFixed(3));
-  return Number(base.toFixed(3));
+function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat', col = 0) {
+  const safeCol = nodeType === 'boss' ? 6 : clamp(col ?? 0, 0, 6);
+  let scale;
+  if (actIndex <= 0) {
+    scale = 1.00 + safeCol * 0.04;
+  } else if (actIndex === 1) {
+    scale = 1.48 + safeCol * 0.05;
+  } else {
+    scale = 2.12 + safeCol * 0.06;
+  }
+  scale += (shuraDepth || 0) * 0.45;
+  if (nodeType === 'elite') {
+    scale *= 1.10;
+  }
+  return Number(scale.toFixed(3));
 }
 
 function createPropEntity(raw, idx) {
@@ -18628,7 +20229,7 @@ function createRunState(weaponId, save, mode = 'adventure') {
   player.postureDmgMult = metaBonuses.postureDmgMult;
   player.iaiCooldownMult = Number((1 / Math.max(0.5, metaBonuses.iaiRechargeMult)).toFixed(4));
 
-  const actMap = safeMode === 'dojo' ? [] : generateActMap(0);
+  const actMap = safeMode === 'dojo' ? [] : generateActMap(0, 0);
   const reachableNodeIds = safeMode === 'dojo'
     ? []
     : actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
@@ -18664,6 +20265,7 @@ function createRunState(weaponId, save, mode = 'adventure') {
     postureDmgMult: metaBonuses.postureDmgMult,
     iaiCooldownMult: player.iaiCooldownMult,
     freeRerolls: 0,
+    rerollsLeft: 1 + (metaBonuses.bonusRerolls || 0),
     perkRerollCost: 45,
     shopRerollCost: 35,
     usedEventIds: [],
@@ -18719,7 +20321,7 @@ class RunManager {
       discoveredRelics: [],
       defeatedEnemies: {},
       stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true }
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, keybindPreset: 'modern' }
     };
   }
 
@@ -18955,7 +20557,7 @@ class RunManager {
     const run = this.run;
     if (!state || !run || !Array.isArray(waveDefs)) return;
 
-    const actScale = getActScale(run.actIndex, run.shuraDepth, run.currentNodeType);
+    const actScale = getActScale(run.actIndex, run.shuraDepth, run.currentNodeType, run.currentNodeCol ?? 0);
     const positions = state.enemies.map((e) => ({ x: e.x, y: e.y }));
     const spawnedNow = [];
 
@@ -19302,7 +20904,7 @@ class RunManager {
       if (state) {
         state.props = (enc.props || []).map((p, i) => createPropEntity(p, i));
         const act = ACTS[((run.actIndex % ACTS.length) + ACTS.length) % ACTS.length] || ACTS[0];
-        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss'));
+        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6));
         if (boss) {
           boss.x = ARENA.W * 0.5;
           boss.y = ARENA.H * 0.3;
@@ -19416,7 +21018,8 @@ class RunManager {
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices: run.pendingPerkChoices,
-      rerollCost: run.freeRerolls > 0 ? 0 : run.perkRerollCost,
+      rerollsLeft: (run.rerollsLeft || 0) + (run.freeRerolls || 0),
+      rerollCost: 0,
       title: guaranteedRare ? '精锐凯旋 · 秘卷悟道' : '战罢悟道 · 择一秘卷',
       subtitle: `获纹银 +${silverGain}、玉魂 +${jadeGain}。择一心法融入剑势。`
     });
@@ -19432,6 +21035,7 @@ class RunManager {
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices,
+      rerollsLeft: 0,
       rerollCost: 0,
       allowReroll: false,
       title: run.mode === 'dojo' ? '演武道场 · 赐予心法' : '心法悟道',
@@ -19469,24 +21073,25 @@ class RunManager {
 
   rerollPerks() {
     const run = this.run;
-    if (!run || run.mode === 'dojo') return { ok: false, reason: '道场不可重随' };
-    if (run.freeRerolls > 0) {
+    if (!run || run.mode === 'dojo') return { ok: false, reason: '道场不可重铸' };
+    const totalRerolls = (run.rerollsLeft || 0) + (run.freeRerolls || 0);
+    if (totalRerolls <= 0) {
+      return { ok: false, reason: '逆命重铸次数已用尽' };
+    }
+    if ((run.rerollsLeft || 0) > 0) {
+      run.rerollsLeft -= 1;
+    } else if ((run.freeRerolls || 0) > 0) {
       run.freeRerolls -= 1;
-    } else {
-      const cost = run.perkRerollCost || 45;
-      if (run.silver < cost) {
-        return { ok: false, reason: '纹银不足，无法重随' };
-      }
-      run.silver -= cost;
-      run.perkRerollCost = Math.min(95, cost + 15);
     }
 
     const guaranteedRare = run.perkDraftSource === 'elite';
-    run.pendingPerkChoices = rollPerkChoices(run, 3, guaranteedRare);
+    const prevIds = (run.pendingPerkChoices || []).map((c) => c.perk?.id).filter(Boolean);
+    run.pendingPerkChoices = rollPerkChoices(run, 3, guaranteedRare, prevIds);
     this.game?.ui?.showScreen?.('perk_draft', {
       run,
       choices: run.pendingPerkChoices,
-      rerollCost: run.freeRerolls > 0 ? 0 : run.perkRerollCost,
+      rerollsLeft: (run.rerollsLeft || 0) + (run.freeRerolls || 0),
+      rerollCost: 0,
       title: guaranteedRare ? '精锐凯旋 · 秘卷悟道' : '战罢悟道 · 择一秘卷'
     });
     return { ok: true, choices: run.pendingPerkChoices };
@@ -19595,6 +21200,19 @@ class RunManager {
       return { ok: true, item: heal };
     }
 
+    if (category === 'rerollToken' || category === 'fate_slip') {
+      const item = inv.rerollTokenItem;
+      if (!item || item.sold) return { ok: false, reason: '补给已售罄' };
+      const cost = item.cost ?? 45;
+      if (run.silver < cost) return { ok: false, reason: '纹银不足' };
+      run.silver -= cost;
+      item.sold = true;
+      run.rerollsLeft = (run.rerollsLeft || 0) + (item.rerollGain || 1);
+      this._syncPlayerFromRun();
+      this.game?.ui?.showToast?.('购入逆命签，心法重铸次数 +1', 'indigo');
+      return { ok: true, item };
+    }
+
     return { ok: false, reason: '未知商品类别' };
   }
 
@@ -19682,8 +21300,9 @@ class RunManager {
     run.actIndex += 1;
     run.roomCleared = false;
     run.currentNodeId = null;
+    run.currentNodeCol = 0;
     run.currentNodeType = null;
-    run.actMap = generateActMap(run.actIndex);
+    run.actMap = generateActMap(run.actIndex, run.shuraDepth);
     run.reachableNodeIds = run.actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
     // Partial recovery between acts
@@ -19712,8 +21331,9 @@ class RunManager {
     run.actIndex = (run.actIndex + 1) % ACTS.length;
     run.roomCleared = false;
     run.currentNodeId = null;
+    run.currentNodeCol = 0;
     run.currentNodeType = null;
-    run.actMap = generateActMap(run.actIndex);
+    run.actMap = generateActMap(run.actIndex, run.shuraDepth);
     run.reachableNodeIds = run.actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
     const save = this._getSave();
@@ -19857,6 +21477,26 @@ function safeVibrate(ms) {
   }
 }
 
+function isFreeOrExecIaiAvailable(player, state) {
+  if (!player) return false;
+  const multiDash = player.weapon?.stats?.iaiMultiDash || 1;
+  const chainReady = multiDash >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < multiDash;
+  if (chainReady) return true;
+  const enemies = Array.isArray(state?.enemies) ? state.enemies : [];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e || e.dead) continue;
+    if (((e.postureBrokenTimer || 0) > 0 || e.postureBroken) && Math.hypot(e.x - player.x, e.y - player.y) <= 200) {
+      return true;
+    }
+  }
+  const boss = state?.boss;
+  if (boss && !boss.dead && ((boss.postureBrokenTimer || 0) > 0 || boss.postureBroken) && Math.hypot(boss.x - player.x, boss.y - player.y) <= 200) {
+    return true;
+  }
+  return false;
+}
+
 function createRingSvg() {
   const tpl = document.createElement('template');
   tpl.innerHTML = `<svg class="hk-touch-ring-svg" viewBox="0 0 64 64" aria-hidden="true"><circle class="hk-touch-ring-bg" cx="32" cy="32" r="${RING_RADIUS}"></circle><circle class="hk-touch-ring-progress" cx="32" cy="32" r="${RING_RADIUS}" style="stroke-dasharray:${RING_CIRCUMFERENCE.toFixed(2)};stroke-dashoffset:0"></circle></svg>`;
@@ -19916,6 +21556,7 @@ class TouchControls {
       visible: null,
       iaiCharges: null,
       iaiDisabled: null,
+      iaiChainReady: null,
       iaiDashOffset: null,
       dashDisabled: null,
       dashDashOffset: null
@@ -19978,7 +21619,7 @@ class TouchControls {
 
     const slashSub = document.createElement('span');
     slashSub.className = 'hk-touch-btn-sub';
-    slashSub.textContent = '连击';
+    slashSub.textContent = '斩/蓄';
 
     slashBtn.appendChild(slashAim);
     slashBtn.appendChild(slashLabel);
@@ -20300,8 +21941,10 @@ class TouchControls {
       };
       this._iaiBtn.classList.add('is-pressed');
 
-      const player = this.game?.state?.player;
-      const hasCharge = !player || (player.iaiCharges || 0) > 0;
+      const st = this.game?.state;
+      const player = st?.player;
+      const hasFreeOrExec = isFreeOrExecIaiAvailable(player, st);
+      const hasCharge = !player || (player.iaiCharges || 0) > 0 || hasFreeOrExec;
       if (hasCharge) {
         // Zero-lag instant cast on pointerdown for responsive counters
         this.iaiPressed = true;
@@ -20481,10 +22124,11 @@ class TouchControls {
     const player = state?.player || this.game?.state?.player || null;
     if (!player) return;
 
-    // Iai button charge badge, disabled state, and cooldown ring
+    // Iai button charge badge, disabled state, chain/exec highlight, and cooldown ring
     const charges = Math.max(0, Math.floor(player.iaiCharges ?? 0));
     const maxCharges = Math.max(1, Math.floor(player.iaiMaxCharges ?? 1));
-    const iaiDisabled = charges <= 0;
+    const chainReady = isFreeOrExecIaiAvailable(player, state || this.game?.state);
+    const iaiDisabled = charges <= 0 && !chainReady;
 
     let iaiProgress = 1;
     if (charges < maxCharges) {
@@ -20501,6 +22145,10 @@ class TouchControls {
     if (this._visCache.iaiDisabled !== iaiDisabled && this._iaiBtn) {
       this._visCache.iaiDisabled = iaiDisabled;
       this._iaiBtn.classList.toggle('is-disabled', iaiDisabled);
+    }
+    if (this._visCache.iaiChainReady !== chainReady && this._iaiBtn) {
+      this._visCache.iaiChainReady = chainReady;
+      this._iaiBtn.classList.toggle('is-chain-ready', chainReady);
     }
     if (this._visCache.iaiDashOffset !== iaiDashOffset && this._iaiRingProgress) {
       this._visCache.iaiDashOffset = iaiDashOffset;
@@ -20617,7 +22265,7 @@ const { getWeaponById } = __require("src/data/weapons.js");
 const { EnvironmentRenderer } = __require("src/render/environment.js");
 const { VfxManager } = __require("src/render/vfx.js");
 const { draw2DSwordsman, drawEnemy, drawBoss, drawProjectile, drawProp, updateProceduralGait } = __require("src/render/sprites.js");
-const { createPlayer, updatePlayer } = __require("src/gameplay/player.js");
+const { createPlayer, updatePlayer, bufferPlayerAction } = __require("src/gameplay/player.js");
 const { ENEMY_CATALOG, updateEnemies, updateProjectiles } = __require("src/gameplay/enemies.js");
 const { BOSS_CATALOG, updateBoss } = __require("src/gameplay/bosses.js");
 const { performPlayerSlash, performPlayerIai, updateDelayedCuts, updateCombatExtras } = __require("src/gameplay/combat.js");
@@ -20845,7 +22493,7 @@ class HakujuGame {
       : false;
     const maxTP = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
     const vw = window.innerWidth || 1280;
-    return Boolean(hasCoarse || maxTP > 0 || (vw <= 900 && ('ontouchstart' in window)));
+    return Boolean(hasCoarse || (vw <= 900 && (maxTP > 0 || ('ontouchstart' in window))));
   }
 
   _nowMs() {
@@ -20885,7 +22533,7 @@ class HakujuGame {
       : false;
     const maxTP = typeof navigator !== 'undefined' ? (navigator.maxTouchPoints || 0) : 0;
     const vw = this.viewportW || window.innerWidth || 1280;
-    return Boolean(hasCoarse || maxTP > 0 || (vw <= 900 && ('ontouchstart' in window)));
+    return Boolean(hasCoarse || (vw <= 900 && (maxTP > 0 || ('ontouchstart' in window))));
   }
 
   setTouchControlsMode(mode) {
@@ -21041,6 +22689,8 @@ class HakujuGame {
 
       if (this.phase !== 'playing') return;
 
+      const preset = this.save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
+
       if (key === 'j') {
         if (!e.repeat) {
           this.input.attackPressed = true;
@@ -21048,18 +22698,35 @@ class HakujuGame {
           this.input.attackHeld = true;
         }
       }
-      if (code === 'Space' || key === ' ' || key === 'k') {
-        e.preventDefault();
-        if (!e.repeat) this.input.iaiPressed = true;
-      }
-      if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
-        if (!e.repeat) this.input.dashPressed = true;
+      if (preset === 'modern') {
+        if (code === 'Space' || key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) this.input.dashPressed = true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
+          if (!e.repeat) this.input.dashPressed = true;
+        }
+        if (key === 'k' || key === 'e') {
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+      } else {
+        if (code === 'Space' || key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+        if (key === 'k') {
+          if (!e.repeat) this.input.iaiPressed = true;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'shift' || key === 'l') {
+          if (!e.repeat) this.input.dashPressed = true;
+        }
       }
     };
 
     this._onKeyUp = (e) => {
       const key = (e.key || '').toLowerCase();
       const code = e.code || '';
+      const preset = this.save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
       if (key === 'w' || key === 'arrowup') this.input.up = false;
       if (key === 's' || key === 'arrowdown') this.input.down = false;
       if (key === 'a' || key === 'arrowleft') this.input.left = false;
@@ -21068,7 +22735,13 @@ class HakujuGame {
         this.input.attackDown = false;
         this.input.attackHeld = false;
       }
-      if (code === 'Space') this.input.iaiPressed = false;
+      if (code === 'Space' || key === ' ') {
+        if (preset === 'modern') {
+          this.input.dashPressed = false;
+        } else {
+          this.input.iaiPressed = false;
+        }
+      }
     };
 
     this._onMouseMove = (e) => {
@@ -21742,8 +23415,32 @@ class HakujuGame {
     // Track elapsed combat duration
     run.elapsedSec = (run.elapsedSec || 0) + dtClamped;
 
-    // HITSTOP FREEZE: freeze gameplay entities while keeping shake/flash/smear subtle glow alive
+    // HITSTOP FREEZE: sample inputs into buffer so zero presses drop during freeze frames
     if (st.hitstop > 0) {
+      const tc = this.touchControls;
+      const attackPressed = this.input.attackPressed || Boolean(tc?.attackPressed);
+      const iaiPressed = this.input.iaiPressed || Boolean(tc?.iaiPressed);
+      const dashPressed = this.input.dashPressed || Boolean(tc?.dashPressed);
+      const attackHeld = this.input.attackHeld || Boolean(tc?.attackHeld);
+
+      if (dashPressed) {
+        bufferPlayerAction(player, 'dash');
+      } else if (iaiPressed) {
+        bufferPlayerAction(player, 'iai');
+      } else if (attackPressed) {
+        bufferPlayerAction(player, 'slash');
+      }
+      if (player.isCharging && (player.chargeTimer || 0) >= 0.30 && !attackHeld) {
+        bufferPlayerAction(player, 'charge_release');
+        player.isCharging = false;
+        player.chargeTimer = 0;
+      }
+
+      this.input.attackPressed = false;
+      this.input.iaiPressed = false;
+      this.input.dashPressed = false;
+      tc?.consumeEdgeTriggers?.();
+
       st.hitstop = Math.max(0, st.hitstop - dtClamped);
       this.vfx.update(0, dtClamped, true, st.themeId);
       this._updateCamera(dtClamped, player.x, player.y);
@@ -21943,6 +23640,39 @@ class HakujuGame {
         const p = clamp(1 - (hz.timer ?? 0) / maxT, 0, 1);
         const r = hz.radius || 76;
         const col = hz.color || '#3b6ea8';
+
+        // Subtle animated sky-indigo dashed tether linking thunder drum to casting monk
+        if (hz.kind === 'thunder' && hz.ownerId && Array.isArray(st.enemies)) {
+          let owner = null;
+          for (let j = 0; j < st.enemies.length; j++) {
+            const candidate = st.enemies[j];
+            if (candidate && !candidate.dead && candidate.id === hz.ownerId) {
+              owner = candidate;
+              break;
+            }
+          }
+          if (owner) {
+            const sx = owner.x;
+            const sy = owner.y - 16;
+            const ex = hz.x;
+            const ey = hz.y;
+            const arcLift = Math.min(72, Math.max(26, Math.hypot(ex - sx, ey - sy) * 0.22));
+            const mx = (sx + ex) * 0.5;
+            const my = (sy + ey) * 0.5 - arcLift;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(59, 110, 168, 0.56)';
+            ctx.lineWidth = 2.0;
+            ctx.setLineDash([7, 6]);
+            ctx.lineDashOffset = -this.timeSec * 36;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.quadraticCurveTo(mx, my, ex, ey);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+
         ctx.save();
         ctx.translate(hz.x, hz.y);
         ctx.fillStyle = hz.kind === 'thunder' ? 'rgba(59, 110, 168, 0.12)' : 'rgba(63, 150, 113, 0.14)';
@@ -22235,6 +23965,66 @@ class HakujuGame {
         ctx.strokeRect(-r * 0.48, -r * 0.48, r * 0.96, r * 0.96);
       }
       ctx.restore();
+    }
+
+    this._renderThreatIndicators(ctx);
+  }
+
+  _renderThreatIndicators(ctx) {
+    const st = this.state;
+    const player = st.player;
+    if (this.phase !== 'playing' || !player || player.dead) return;
+
+    const ringR = 68;
+    const drawArrow = (ang, color) => {
+      ctx.save();
+      ctx.translate(player.x + Math.cos(ang) * ringR, player.y + Math.sin(ang) * ringR);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.0;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, -6.5);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const enemies = Array.isArray(st.enemies) ? st.enemies : [];
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (!e || e.dead || e.type !== 'lancer') continue;
+      if (e.state !== 'windup' && e.state !== 'charge') continue;
+      const d = dist(player.x, player.y, e.x, e.y);
+      if (d <= 270) continue;
+      drawArrow(angleTo(player.x, player.y, e.x, e.y), '#dc4a4a');
+    }
+
+    const projectiles = Array.isArray(st.projectiles) ? st.projectiles : [];
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      if (!p || p.dead || p.fromPlayer) continue;
+      const d = dist(player.x, player.y, p.x, p.y);
+      if (d <= 270) continue;
+      const vx = p.vx || 0;
+      const vy = p.vy || 0;
+      const speed = Math.hypot(vx, vy);
+      if (speed <= 60) continue;
+      const toPx = (player.x - p.x) / d;
+      const toPy = (player.y - p.y) / d;
+      const dot = (vx / speed) * toPx + (vy / speed) * toPy;
+      if (dot <= 0.35) continue;
+      if ((d - 90) / speed > 0.65) continue;
+
+      const pKind = p.kind || p.type || '';
+      const isReflectable = pKind === 'talisman' || pKind === 'feather' || pKind === 'mirror_shard' || pKind === 'petal';
+      drawArrow(angleTo(player.x, player.y, p.x, p.y), isReflectable ? '#3b6ea8' : '#dc4a4a');
     }
   }
 

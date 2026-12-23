@@ -12,12 +12,14 @@ import {
   lerp,
   dist,
   angleTo,
+  angleDiff,
   pointToSegmentDist,
   rand
 } from '../core/math.js';
 import {
   damagePlayer,
-  addScreenShake
+  addScreenShake,
+  triggerParrySuccess
 } from './combat.js';
 
 export const BOSS_CATALOG = {
@@ -119,7 +121,8 @@ export function spawnBoss(bossId, actScale = 1) {
     judgementLines: [],
     aimAngle: 0,
     spiralAngle: 0,
-    attackHasHit: false
+    attackHasHit: false,
+    dashElapsed: 0
   };
 }
 
@@ -313,8 +316,11 @@ function updateFujiwara(boss, player, state, dt) {
     if (boss.stateTimer <= 0) {
       boss.state = 'sakura_lunge_dash';
       boss.stateTimer = 0.22;
+      boss.dashElapsed = 0;
       boss.attackHasHit = false;
-      boss.parryable = false;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.vx = Math.cos(boss.aimAngle) * 760;
       boss.vy = Math.sin(boss.aimAngle) * 760;
       state.audio?.playWhoosh?.(2);
@@ -325,12 +331,28 @@ function updateFujiwara(boss, player, state, dt) {
     }
   } else if (boss.state === 'sakura_lunge_dash') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 54) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
       boss.subStep += 1;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       if (boss.subStep < (p2 ? 2 : 3)) {
         boss.state = 'sakura_lunge_windup';
@@ -468,7 +490,10 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
     if (boss.stateTimer <= 0) {
       boss.state = 'parasol_dash';
       boss.stateTimer = 0.28;
-      boss.parryable = false;
+      boss.dashElapsed = 0;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.attackHasHit = false;
       boss.vx = Math.cos(boss.aimAngle) * 790;
       boss.vy = Math.sin(boss.aimAngle) * 790;
@@ -476,11 +501,27 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
     }
   } else if (boss.state === 'parasol_dash') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 48) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       boss.state = 'idle';
       boss.stateTimer = p2 ? 0.78 : 1.05;
@@ -588,7 +629,10 @@ function updateKyogetsu(boss, player, state, dt) {
     if (boss.stateTimer <= 0) {
       boss.state = 'parry_flurry_strike';
       boss.stateTimer = 0.18;
-      boss.parryable = false;
+      boss.dashElapsed = 0;
+      boss.parryable = true;
+      boss.parryWindowActive = true;
+      boss.parryRingProgress = 1.0;
       boss.attackHasHit = false;
       boss.vx = Math.cos(boss.aimAngle) * 720;
       boss.vy = Math.sin(boss.aimAngle) * 720;
@@ -600,11 +644,27 @@ function updateKyogetsu(boss, player, state, dt) {
     }
   } else if (boss.state === 'parry_flurry_strike') {
     boss.stateTimer -= dt;
+    boss.dashElapsed = (boss.dashElapsed || 0) + dt;
+    const inGrace = boss.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !boss.attackHasHit;
+    boss.parryable = inGrace;
+    boss.parryWindowActive = inGrace;
+    if (inGrace) boss.parryRingProgress = 1.0;
     if (!boss.attackHasHit && dist(boss.x, boss.y, player.x, player.y) <= boss.radius + 58) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, boss.x, boss.y))) <= 1.35) {
+        boss.attackHasHit = true;
+        boss.vx = 0;
+        boss.vy = 0;
+        triggerParrySuccess(state, boss);
+        return;
+      }
       boss.attackHasHit = true;
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       damagePlayer(state, boss.damage, boss.x, boss.y);
     }
     if (boss.stateTimer <= 0) {
+      boss.parryable = false;
+      boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
       boss.subStep += 1;
       if (boss.parryChainRemaining > 0) {

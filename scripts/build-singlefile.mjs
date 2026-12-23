@@ -17,6 +17,8 @@ const ENTRY_CSS = path.join(ROOT, 'src', 'ui', 'styles.css');
 const ENTRY_JS = path.join(ROOT, 'src', 'engine', 'game.js');
 const OUT_DIR = path.join(ROOT, 'dist');
 const OUT_HTML = path.join(OUT_DIR, 'hakuju-blade.html');
+const DOCS_DIR = path.join(ROOT, 'docs');
+const DOCS_HTML = path.join(DOCS_DIR, 'index.html');
 
 function toModuleKey(absPath) {
   return path.relative(ROOT, absPath).replace(/\\/g, '/');
@@ -488,9 +490,12 @@ function run() {
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   fs.writeFileSync(OUT_HTML, outHtml, 'utf8');
+  fs.mkdirSync(DOCS_DIR, { recursive: true });
+  fs.writeFileSync(DOCS_HTML, outHtml, 'utf8');
 
   const sizeKb = (Buffer.byteLength(outHtml, 'utf8') / 1024).toFixed(1);
   console.log(`Built single-file bundle: ${OUT_HTML}`);
+  console.log(`Synced GitHub Pages copy: ${DOCS_HTML}`);
   console.log(`Modules bundled (${ordered.length}): ${ordered.join(', ')}`);
   console.log(`Bundle size: ${sizeKb} KB`);
 }

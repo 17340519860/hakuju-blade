@@ -21,7 +21,8 @@ import {
   damageProp,
   explodeBomber,
   triggerWallSlam,
-  applyPostureDamage
+  applyPostureDamage,
+  triggerParrySuccess
 } from './combat.js';
 
 let _enemyIdCounter = 1;
@@ -231,7 +232,10 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
     spiralAngle: rand(0, Math.PI * 2),
     thrustLine: null,
     bomberExploded: false,
-    attackHasHit: false
+    attackHasHit: false,
+    strafeDir: Math.random() < 0.5 ? 1 : -1,
+    dashElapsed: 0,
+    fuseProgress: 0
   };
 }
 
@@ -264,7 +268,21 @@ function spawnEnemyProjectile(state, opts) {
   return proj;
 }
 
-function updateSingleEnemyAI(e, player, state, dt, timeSec) {
+const MELEE_TOKEN_TYPES = new Set(['ronin', 'samurai', 'ninja', 'lancer']);
+
+function strafeMeleeWait(e, toPlayer, d, moveSpd, dt) {
+  const strafeSign = e.strafeDir || 1;
+  const strafeA = toPlayer + strafeSign * Math.PI * 0.5;
+  let radial = 0;
+  if (d > 135) radial = 0.55;
+  else if (d < 95) radial = -0.55;
+  const tvx = (Math.cos(strafeA) * 0.85 + Math.cos(toPlayer) * radial) * moveSpd;
+  const tvy = (Math.sin(strafeA) * 0.85 + Math.sin(toPlayer) * radial) * moveSpd;
+  e.vx = lerp(e.vx, tvx, dt * 6);
+  e.vy = lerp(e.vy, tvy, dt * 6);
+}
+
+function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) {
   const dx = player.x - e.x;
   const dy = player.y - e.y;
   const d = Math.hypot(dx, dy) || 0.001;
@@ -302,7 +320,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.19;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 440;
         e.vy = Math.sin(e.aimAngle) * 440;
         state.audio?.playWhoosh?.(0);
@@ -313,31 +335,50 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 44) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.55;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 82) {
+      if (d <= 122 && e.attackCd <= 0) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = 0.72 / frenziedRate;
+          e.parryRingProgress = 0;
+          e.vx *= 0.25;
+          e.vy *= 0.25;
+        }
+      } else if (d > 82) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 6);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 6);
-      }
-      if (d <= 122 && e.attackCd <= 0) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-        e.stateTimer = 0.72 / frenziedRate;
-        e.parryRingProgress = 0;
-        e.vx *= 0.25;
-        e.vy *= 0.25;
       }
     }
   } else if (e.type === 'samurai') {
@@ -350,7 +391,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.24;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 320;
         e.vy = Math.sin(e.aimAngle) * 320;
         state.audio?.playWhoosh?.(2);
@@ -361,31 +406,50 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 62) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.85;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 88) {
+      if (d <= 128 && e.attackCd <= 0) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = 0.92 / frenziedRate;
+          e.parryRingProgress = 0;
+          e.vx = 0;
+          e.vy = 0;
+        }
+      } else if (d > 88) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 4.5);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 4.5);
-      }
-      if (d <= 128 && e.attackCd <= 0) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-        e.stateTimer = 0.92 / frenziedRate;
-        e.parryRingProgress = 0;
-        e.vx = 0;
-        e.vy = 0;
       }
     }
   } else if (e.type === 'talisman') {
@@ -446,23 +510,41 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.22;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.vx = Math.cos(e.aimAngle) * 620;
         e.vy = Math.sin(e.aimAngle) * 620;
         state.vfx?.spawnAfterimage?.(e.x, e.y, e.facing, '#2c4c57', 0);
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 36) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.42;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
@@ -483,13 +565,19 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
           }
           e.attackCd = e.baseAtkCd * 0.78;
         } else if (d <= 250) {
-          e.state = 'windup';
-          e.aimAngle = toPlayer;
-          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-          e.stateTimer = 0.58 / frenziedRate;
-          e.parryRingProgress = 0;
-          e.vx *= 0.15;
-          e.vy *= 0.15;
+          if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+            e.attackCd = rand(0.25, 0.50);
+            strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+          } else {
+            if (tokenBudget) tokenBudget.active += 1;
+            e.state = 'windup';
+            e.aimAngle = toPlayer;
+            e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+            e.stateTimer = 0.58 / frenziedRate;
+            e.parryRingProgress = 0;
+            e.vx *= 0.15;
+            e.vy *= 0.15;
+          }
         }
       }
     }
@@ -549,6 +637,7 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
             ownerId: e.id
           });
         }
+        state.audio?.playThunderDrumWarning?.();
         e.state = 'recover';
         e.stateTimer = 0.60;
         e.attackCd = e.baseAtkCd;
@@ -587,7 +676,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       if (e.stateTimer <= 0) {
         e.state = 'charge';
         e.stateTimer = 0.36;
+        e.dashElapsed = 0;
         e.attackHasHit = false;
+        e.parryable = true;
+        e.parryWindowActive = true;
+        e.parryRingProgress = 1.0;
         e.thrustLine = null;
         e.vx = Math.cos(e.aimAngle) * 760;
         e.vy = Math.sin(e.aimAngle) * 760;
@@ -595,42 +688,95 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec) {
       }
     } else if (e.state === 'charge') {
       e.stateTimer -= dt;
-      e.parryable = false;
-      e.parryWindowActive = false;
+      e.dashElapsed = (e.dashElapsed || 0) + dt;
+      const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+      e.parryable = inGrace;
+      e.parryWindowActive = inGrace;
+      if (inGrace) e.parryRingProgress = 1.0;
       if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 36) {
+        if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.35) {
+          e.attackHasHit = true;
+          e.vx = 0;
+          e.vy = 0;
+          triggerParrySuccess(state, e);
+          return;
+        }
         e.attackHasHit = true;
+        e.parryable = false;
+        e.parryWindowActive = false;
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
         e.stateTimer = 0.72;
         e.attackCd = e.baseAtkCd;
+        e.parryable = false;
+        e.parryWindowActive = false;
         e.parryRingProgress = 0;
       }
     } else {
-      if (d > 260) {
+      if (e.attackCd <= 0 && d <= 390) {
+        if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
+          e.attackCd = rand(0.25, 0.50);
+          strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
+        } else {
+          if (tokenBudget) tokenBudget.active += 1;
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.stateTimer = 0.88 / frenziedRate;
+          e.vx = 0;
+          e.vy = 0;
+        }
+      } else if (d > 260) {
         e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 5);
         e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 5);
       } else if (d < 150) {
         e.vx = lerp(e.vx, -Math.cos(toPlayer) * moveSpd * 0.7, dt * 5);
         e.vy = lerp(e.vy, -Math.sin(toPlayer) * moveSpd * 0.7, dt * 5);
       }
-      if (e.attackCd <= 0 && d <= 390) {
-        e.state = 'windup';
-        e.aimAngle = toPlayer;
-        e.stateTimer = 0.88 / frenziedRate;
-        e.vx = 0;
-        e.vy = 0;
-      }
     }
   } else if (e.type === 'bomber') {
-    // Relentlessly sprints toward player carrying red-sealed sake bomb
-    e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 7);
-    e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 7);
-    if (d <= e.radius + 30) {
-      e.dead = true;
-      e.hp = 0;
-      explodeBomber(state, e);
+    if (e.state === 'fuse_windup') {
+      e.vx *= Math.pow(0.02, dt);
+      e.vy *= Math.pow(0.02, dt);
+      e.stateTimer -= dt;
+      e.fuseProgress = clamp(1 - e.stateTimer / 0.26, 0, 1);
+      if (e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+      }
+    } else if (e.state === 'kicked') {
+      e.stateTimer -= dt;
+      e.fuseProgress = 1;
+      let hitOther = false;
+      if (Array.isArray(state.enemies)) {
+        for (let k = 0; k < state.enemies.length; k++) {
+          const o = state.enemies[k];
+          if (!o || o === e || o.dead || o.isDummy) continue;
+          if (dist(e.x, e.y, o.x, o.y) <= (e.radius || 21) + (o.radius || 22) + 10) {
+            hitOther = true;
+            break;
+          }
+        }
+      }
+      if (hitOther || e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+      }
+    } else {
+      // Relentlessly sprints toward player carrying red-sealed sake bomb
+      e.vx = lerp(e.vx, Math.cos(toPlayer) * moveSpd, dt * 7);
+      e.vy = lerp(e.vy, Math.sin(toPlayer) * moveSpd, dt * 7);
+      if (d <= e.radius + 36) {
+        e.state = 'fuse_windup';
+        e.stateTimer = 0.26;
+        e.fuseProgress = 0;
+        e.vx *= 0.15;
+        e.vy *= 0.15;
+        state.audio?.playWhoosh?.(1);
+      }
     }
   }
 
@@ -642,6 +788,23 @@ export function updateEnemies(state, dt, timeSec = 0) {
   const player = state.player;
   const safeDt = clamp(dt || 0.016, 0, 0.05);
   const pad = ARENA.MARGIN + 24;
+
+  // Count active melee attackers for Attack Token System
+  let activeMeleeCount = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const en = state.enemies[i];
+    if (!en || en.dead) continue;
+    if (
+      MELEE_TOKEN_TYPES.has(en.type)
+      && (en.state === 'windup' || en.state === 'dash_strike' || en.state === 'charge')
+      && (en.postureBrokenTimer || 0) <= 0
+      && (en.stunnedTimer || 0) <= 0
+    ) {
+      activeMeleeCount += 1;
+    }
+  }
+  const maxMeleeTokens = 2 + ((state.run?.shuraDepth || 0) > 0 ? 1 : 0);
+  const tokenBudget = { active: activeMeleeCount, max: maxMeleeTokens };
 
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
@@ -693,32 +856,57 @@ export function updateEnemies(state, dt, timeSec = 0) {
       e.attackCd = Math.max(0, e.attackCd - safeDt);
     }
 
-    // Run AI only if not staggered or stunned and player exists
-    if (player && !player.dead && e.postureBrokenTimer <= 0 && e.stunnedTimer <= 0) {
-      updateSingleEnemyAI(e, player, state, safeDt, timeSec);
+    // Kicked bombers always continue flight countdown and collide with other enemies
+    const isKickedBomber = e.type === 'bomber' && e.state === 'kicked';
+    if (isKickedBomber) {
+      e.stateTimer -= safeDt;
+      e.fuseProgress = 1;
+      let hitOther = false;
+      for (let k = 0; k < state.enemies.length; k++) {
+        const o = state.enemies[k];
+        if (!o || o === e || o.dead || o.isDummy) continue;
+        if (dist(e.x, e.y, o.x, o.y) <= (e.radius || 21) + (o.radius || 22) + 10) {
+          hitOther = true;
+          break;
+        }
+      }
+      if (hitOther || e.stateTimer <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        explodeBomber(state, e);
+        continue;
+      }
+    } else if (player && !player.dead && e.postureBrokenTimer <= 0 && e.stunnedTimer <= 0) {
+      // Run AI only if not staggered or stunned and player exists
+      updateSingleEnemyAI(e, player, state, safeDt, timeSec, tokenBudget);
+      if (e.dead) continue;
     }
 
     // Separation force between living enemies so silhouettes stay crisp
-    for (let j = i + 1; j < state.enemies.length; j++) {
-      const o = state.enemies[j];
-      if (!o || o.dead || o.isDummy) continue;
-      const dx = e.x - o.x;
-      const dy = e.y - o.y;
-      const d = Math.hypot(dx, dy);
-      const minD = (e.radius || 22) + (o.radius || 22) + 8;
-      if (d > 0.001 && d < minD) {
-        const push = (minD - d) * 4.5 * safeDt;
-        const nx = dx / d;
-        const ny = dy / d;
-        e.x += nx * push;
-        e.y += ny * push;
-        o.x -= nx * push;
-        o.y -= ny * push;
+    if (!isKickedBomber) {
+      for (let j = i + 1; j < state.enemies.length; j++) {
+        const o = state.enemies[j];
+        if (!o || o.dead || o.isDummy || (o.type === 'bomber' && o.state === 'kicked')) continue;
+        const dx = e.x - o.x;
+        const dy = e.y - o.y;
+        const d = Math.hypot(dx, dy);
+        const minD = (e.radius || 22) + (o.radius || 22) + 8;
+        if (d > 0.001 && d < minD) {
+          const push = (minD - d) * 4.5 * safeDt;
+          const nx = dx / d;
+          const ny = dy / d;
+          e.x += nx * push;
+          e.y += ny * push;
+          o.x -= nx * push;
+          o.y -= ny * push;
+        }
       }
     }
 
     // Move & apply velocity damping
-    const damp = (e.state === 'dash_strike' || e.state === 'charge') ? Math.pow(0.28, safeDt) : Math.pow(0.06, safeDt);
+    const damp = isKickedBomber
+      ? Math.pow(0.75, safeDt)
+      : ((e.state === 'dash_strike' || e.state === 'charge') ? Math.pow(0.28, safeDt) : Math.pow(0.06, safeDt));
     const prevSpeed = Math.hypot(e.vx || 0, e.vy || 0);
     e.x += (e.vx || 0) * safeDt;
     e.y += (e.vy || 0) * safeDt;
@@ -727,28 +915,39 @@ export function updateEnemies(state, dt, timeSec = 0) {
 
     // Wall-slam detection against arena boundaries
     let slammed = false;
+    let hitBoundary = false;
     let slamNormal = 0;
     if (e.x < pad) {
       e.x = pad;
+      hitBoundary = true;
       slammed = prevSpeed > 180 && e.vx < -120;
       slamNormal = 0;
       e.vx = Math.abs(e.vx) * 0.35;
     } else if (e.x > ARENA.W - pad) {
       e.x = ARENA.W - pad;
+      hitBoundary = true;
       slammed = prevSpeed > 180 && e.vx > 120;
       slamNormal = Math.PI;
       e.vx = -Math.abs(e.vx) * 0.35;
     }
     if (e.y < pad) {
       e.y = pad;
+      hitBoundary = true;
       slammed = slammed || (prevSpeed > 180 && e.vy < -120);
       slamNormal = Math.PI * 0.5;
       e.vy = Math.abs(e.vy) * 0.35;
     } else if (e.y > ARENA.H - pad) {
       e.y = ARENA.H - pad;
+      hitBoundary = true;
       slammed = slammed || (prevSpeed > 180 && e.vy > 120);
       slamNormal = -Math.PI * 0.5;
       e.vy = -Math.abs(e.vy) * 0.35;
+    }
+    if (isKickedBomber && hitBoundary) {
+      e.dead = true;
+      e.hp = 0;
+      explodeBomber(state, e);
+      continue;
     }
     if (slammed) {
       triggerWallSlam(state, e, prevSpeed, slamNormal);
@@ -756,6 +955,7 @@ export function updateEnemies(state, dt, timeSec = 0) {
 
     // Collide & slam into arena props (lantern, sake_jar, rock)
     if (Array.isArray(state.props)) {
+      let explodedOnProp = false;
       for (let k = 0; k < state.props.length; k++) {
         const p = state.props[k];
         if (!p || p.broken || p.destroyed || p.type === 'dummy') continue;
@@ -764,6 +964,13 @@ export function updateEnemies(state, dt, timeSec = 0) {
         const d = Math.hypot(dx, dy);
         const minD = (e.radius || 22) + (p.radius || 22);
         if (d > 0.001 && d < minD) {
+          if (isKickedBomber) {
+            e.dead = true;
+            e.hp = 0;
+            explodeBomber(state, e);
+            explodedOnProp = true;
+            break;
+          }
           const push = minD - d;
           const nx = dx / d;
           const ny = dy / d;
@@ -775,6 +982,7 @@ export function updateEnemies(state, dt, timeSec = 0) {
           }
         }
       }
+      if (explodedOnProp) continue;
     }
   }
 }
@@ -893,7 +1101,7 @@ export function updateProjectiles(state, dt, timeSec = 0) {
           postureFlat: p.reflected ? 22 : 0
         });
 
-        if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, 1.8);
+        if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, p.slowDur || 1.8);
         if (p.staggerEnemy && !enemy.dead && !enemy.isBoss) {
           enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, 0.45);
           applyPostureDamage(state, enemy, 12, 'ink_talisman');

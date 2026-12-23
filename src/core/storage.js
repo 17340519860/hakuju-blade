@@ -128,7 +128,8 @@ function createDefaultSave() {
       bgmVol: 0.45,
       screenShake: 1.0,
       showHints: true,
-      touchControlsMode: 'auto'
+      touchControlsMode: 'auto',
+      keybindPreset: 'modern'
     }
   };
 }
@@ -198,6 +199,8 @@ function sanitizeSave(raw) {
     base.settings.showHints = raw.settings.showHints !== false;
     const tcm = raw.settings.touchControlsMode;
     base.settings.touchControlsMode = (tcm === 'on' || tcm === 'off' || tcm === 'auto') ? tcm : 'auto';
+    const kp = raw.settings.keybindPreset;
+    base.settings.keybindPreset = (kp === 'modern' || kp === 'classic') ? kp : 'modern';
   }
 
   return base;
@@ -308,6 +311,7 @@ export function getMetaBonuses(save) {
     startSilver: u.silver_pouch * 35,
     parryWindowBonus: Number((u.parry_grace * 0.08).toFixed(4)),
     postureDmgMult: Number((1 + u.parry_grace * 0.12).toFixed(4)),
-    revives: u.paper_doll >= 1 ? 1 : 0
+    revives: u.paper_doll >= 1 ? 1 : 0,
+    bonusRerolls: 0
   };
 }

@@ -3,36 +3,20 @@
  * 含 6 大流派 24 项心法（每项 Lv.1~Lv.3）、12 件遗物与流派共鸣判定。
  */
 
+import { SCHOOL_META } from '../core/constants.js';
 import { rand, shuffle } from '../core/math.js';
 
 const SCHOOL_IDS = ['wind', 'iai', 'thunder', 'crimson', 'ink', 'heavy'];
 
-const RESONANCE_DEFS = {
-  wind: {
-    2: { name: '疾风二相 · 追岚', description: '挥斩突进距离 +18%，攻击速度 +10%。' },
-    3: { name: '疾风三相 · 断尘', description: '连斩每 3 击额外迸发一道穿透风弧，移速 +12%。' }
-  },
-  iai: {
-    2: { name: '居合二相 · 藏锋', description: '居合冷却缩减 18%，延爆伤害 +22%。' },
-    3: { name: '居合三相 · 残月', description: '居合穿过 2 名及以上敌兵时立即返还 1 层充能。' }
-  },
-  thunder: {
-    2: { name: '雷鸣二相 · 铁鸣', description: '弹反窗口放宽 18%，架势击破伤害 +25%。' },
-    3: { name: '雷鸣三相 · 天罚', description: '弹反或斩反符箓时额外召落一道连锁雷击。' }
-  },
-  crimson: {
-    2: { name: '落樱二相 · 染绯', description: '暴击率 +10%，绯印叠层伤害 +25%。' },
-    3: { name: '落樱三相 · 尽散', description: '击杀带印敌兵引爆绯樱爆裂，范围回复少量气血。' }
-  },
-  ink: {
-    2: { name: '水墨二相 · 濡毫', description: '墨影、符箓与阵法存在时间 +30%，伤害 +18%。' },
-    3: { name: '水墨三相 · 泼彩', description: '释放居合时额外生出一枚追敌墨符并刷新护身剑影。' }
-  },
-  heavy: {
-    2: { name: '崩山二相 · 磐石', description: '重斩伤害 +20%，受击击退减半并获得 12 点护盾补强。' },
-    3: { name: '崩山三相 · 裂岳', description: '敌兵撞击墙垣或器具时承受双倍崩撞伤害并短暂眩晕。' }
-  }
-};
+export const RESONANCE_DEFS = Object.fromEntries(
+  SCHOOL_IDS.map((k) => [
+    k,
+    {
+      2: { name: SCHOOL_META[k].resonance2Name, description: SCHOOL_META[k].resonance2 },
+      3: { name: SCHOOL_META[k].resonance3Name, description: SCHOOL_META[k].resonance3 }
+    }
+  ])
+);
 
 export const PERKS = [
   // ---- 疾风流 (wind) ----
@@ -565,8 +549,9 @@ function weightedPickCandidate(candidates, schoolCounts, forceRare = false) {
     }
     if (w > 0) {
       const ownedInSchool = schoolCounts[entry.perk.school] || 0;
-      if (ownedInSchool === 1 || ownedInSchool === 2) w *= 1.32;
-      if (entry.isUpgrade) w *= 1.15;
+      if (!entry.isUpgrade && ownedInSchool === 2) w *= 2.1;
+      else if (!entry.isUpgrade && ownedInSchool === 1) w *= 1.32;
+      if (entry.isUpgrade) w *= 1.45;
     }
     total += w;
     return w;
@@ -583,29 +568,43 @@ function weightedPickCandidate(candidates, schoolCounts, forceRare = false) {
   return candidates[candidates.length - 1];
 }
 
-export function rollPerkChoices(runState, count = 3, guaranteedRare = false) {
+export function rollPerkChoices(runState, count = 3, guaranteedRare = false, excludeIds = []) {
   const schoolCounts = getSchoolCounts(runState);
-  const pool = [];
+  const excludeSet = new Set(Array.isArray(excludeIds) ? excludeIds : []);
+  const primaryPool = [];
+  const fallbackPool = [];
   for (const perk of PERKS) {
     const curLv = getOwnedPerkLevel(runState, perk.id);
     if (curLv < perk.maxLevel) {
-      pool.push({
+      const entry = {
         perk,
         nextLevel: curLv + 1,
         isUpgrade: curLv > 0
-      });
+      };
+      if (excludeSet.has(perk.id)) {
+        fallbackPool.push(entry);
+      } else {
+        primaryPool.push(entry);
+      }
     }
   }
 
   const chosen = [];
-  let remaining = shuffle(pool);
-  const targetCount = Math.min(count, remaining.length);
+  let primaryRemaining = shuffle(primaryPool);
+  let fallbackRemaining = shuffle(fallbackPool);
+  const targetCount = Math.min(count, primaryRemaining.length + fallbackRemaining.length);
 
   for (let i = 0; i < targetCount; i += 1) {
-    const needRare = guaranteedRare && i === 0 && remaining.some((c) => c.perk.rarity !== 'common');
-    const picked = weightedPickCandidate(remaining, schoolCounts, needRare);
+    const usingPrimary = primaryRemaining.length > 0;
+    const activeRemaining = usingPrimary ? primaryRemaining : fallbackRemaining;
+    const needRare = guaranteedRare && i === 0 && activeRemaining.some((c) => c.perk.rarity !== 'common');
+    const picked = weightedPickCandidate(activeRemaining, schoolCounts, needRare);
     chosen.push(picked);
-    remaining = remaining.filter((c) => c.perk.id !== picked.perk.id);
+    if (usingPrimary) {
+      primaryRemaining = primaryRemaining.filter((c) => c.perk.id !== picked.perk.id);
+    } else {
+      fallbackRemaining = fallbackRemaining.filter((c) => c.perk.id !== picked.perk.id);
+    }
   }
   return chosen;
 }

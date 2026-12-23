@@ -24,6 +24,7 @@ function ensureRunContainers(run) {
   if (typeof run.postureDmgMult !== 'number') run.postureDmgMult = 1;
   if (typeof run.iaiCooldownMult !== 'number') run.iaiCooldownMult = 1;
   if (typeof run.freeRerolls !== 'number') run.freeRerolls = 0;
+  if (typeof run.rerollsLeft !== 'number') run.rerollsLeft = 0;
   if (typeof run.shield !== 'number') run.shield = 0;
   if (typeof run.maxHp !== 'number') run.maxHp = 100;
   if (typeof run.hp !== 'number') run.hp = run.maxHp;
@@ -278,7 +279,7 @@ export const SHRINE_EVENTS = [
         apply: (run) => {
           const heal = Math.round((run.maxHp || 100) * 0.2);
           adjustHp(run, heal);
-          run.freeRerolls = (run.freeRerolls || 0) + 1;
+          run.rerollsLeft = (run.rerollsLeft || 0) + 1;
           addSilver(run, 35);
           return `晨风卷走最后一线湿气。回复 ${heal} 生命，获 1 次免费重随与 35 纹银。`;
         }
@@ -536,6 +537,14 @@ export function generateShopInventory(runState) {
       cost: Math.round((45 + actIdx * 10) * priceScale),
       healPct: 0.45,
       shieldBonus: 15,
+      sold: false
+    },
+    rerollTokenItem: {
+      id: 'fate_slip',
+      name: '逆命签',
+      description: '战后悟道心法重铸次数 +1。',
+      cost: 45,
+      rerollGain: 1,
       sold: false
     }
   };

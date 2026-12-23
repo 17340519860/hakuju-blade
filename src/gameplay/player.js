@@ -11,9 +11,16 @@ import {
   getPerkLevel,
   hasRelic,
   getResonanceTier,
+  getAllTargets,
+  getParryWindowBounds,
   getPlayerDamageStats,
   performPlayerSlash,
   performPlayerIai,
+  performDashThrustSlash,
+  performRiposteSlash,
+  performPlayerExecution,
+  findExecutableTarget,
+  sweepIaiSegmentCut,
   triggerPerfectDodge
 } from './combat.js';
 
@@ -67,15 +74,38 @@ export function createPlayer(weapon, metaBonuses = {}) {
     iaiStartY: startY,
     iaiEndX: startX,
     iaiEndY: startY,
+    iaiTravelTimer: 0,
+    iaiTravelMax: 0.065,
+    iaiBrakeTimer: 0,
+    iaiBrakeMax: 0.085,
+    _iaiSheathePlayed: false,
+    _iaiFullIntent: false,
     sheatheTimer: 0,
     guardGlintTimer: 0,
     dashCd: 0,
     dashTimer: 0,
     dashVx: 0,
     dashVy: 0,
+    postDashWindow: 0,
+    perfectDodgeBuffTimer: 0,
     invulnTimer: 0,
     perfectDodgeCd: 0,
-    inputBuffer: { action: null, timer: 0 },
+    moveInputX: 0,
+    moveInputY: 0,
+    parryActiveTimer: 0,
+    parryCancelLockout: 0,
+    chargeTimer: 0,
+    chargeHoldTime: 0,
+    isCharging: false,
+    chargeReadySignaled: false,
+    wasAttackHeld: false,
+    riposteWindow: 0,
+    riposteTarget: null,
+    execTimer: 0,
+    thunderRefundCd: 0,
+    crimsonRes3Cd: 0,
+    crimsonRes3KillsThisRoom: 0,
+    inputBuffer: { action: null, timer: 0, priority: 0 },
     swordIntent: 0,
     maxSwordIntent: 5,
     stillWaterTimer: 0,
@@ -152,12 +182,47 @@ function updatePlayerGaitAndScarf(player, isMoving, dt, timeSec) {
   }
 }
 
-function bufferPlayerAction(player, action) {
+const INPUT_PRIORITIES = {
+  dash: 4,
+  iai: 3,
+  charge_release: 2,
+  slash: 1
+};
+
+function clearInputBuffer(player) {
   if (!player.inputBuffer || typeof player.inputBuffer !== 'object') {
-    player.inputBuffer = { action: null, timer: 0 };
+    player.inputBuffer = { action: null, timer: 0, priority: 0 };
+    return;
   }
-  player.inputBuffer.action = action;
-  player.inputBuffer.timer = COMBAT_PHYSICS.INPUT_BUFFER_SEC;
+  player.inputBuffer.action = null;
+  player.inputBuffer.timer = 0;
+  player.inputBuffer.priority = 0;
+}
+
+function resetChargeState(player) {
+  player.isCharging = false;
+  player.chargeTimer = 0;
+  player.chargeHoldTime = 0;
+  player.chargeReadySignaled = false;
+}
+
+export function bufferPlayerAction(player, action) {
+  if (!player || !action) return;
+  if (!player.inputBuffer || typeof player.inputBuffer !== 'object') {
+    player.inputBuffer = { action: null, timer: 0, priority: 0 };
+  }
+  const newPriority = INPUT_PRIORITIES[action] || 0;
+  if (
+    player.inputBuffer.timer <= 0 ||
+    !player.inputBuffer.action ||
+    newPriority >= (player.inputBuffer.priority || 0)
+  ) {
+    player.inputBuffer = {
+      action,
+      timer: COMBAT_PHYSICS.INPUT_BUFFER_SEC,
+      priority: newPriority
+    };
+  }
 }
 
 function performEvadeDash(player, moveX, moveY, state) {
@@ -244,6 +309,7 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
   player.iaiCooldown = effIaiCd;
 
   // Tick timers
+  const prevDashTimer = player.dashTimer || 0;
   if (player.attackCd > 0) player.attackCd = Math.max(0, player.attackCd - safeDt);
   if (player.comboTimer > 0) {
     player.comboTimer = Math.max(0, player.comboTimer - safeDt);
@@ -258,8 +324,28 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
   if (player.guardGlintTimer > 0) player.guardGlintTimer = Math.max(0, player.guardGlintTimer - safeDt);
   if (player.dashCd > 0) player.dashCd = Math.max(0, player.dashCd - safeDt);
   if (player.dashTimer > 0) player.dashTimer = Math.max(0, player.dashTimer - safeDt);
+  if ((player.postDashWindow || 0) > 0) player.postDashWindow = Math.max(0, player.postDashWindow - safeDt);
+  if (prevDashTimer > 0 && player.dashTimer <= 0) {
+    player.postDashWindow = 0.14;
+  }
   if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - safeDt);
   if (player.perfectDodgeCd > 0) player.perfectDodgeCd = Math.max(0, player.perfectDodgeCd - safeDt);
+  if ((player.perfectDodgeBuffTimer || 0) > 0) {
+    player.perfectDodgeBuffTimer = Math.max(0, player.perfectDodgeBuffTimer - safeDt);
+  }
+  if ((player.parryActiveTimer || 0) > 0) {
+    player.parryActiveTimer = Math.max(0, player.parryActiveTimer - safeDt);
+  }
+  if ((player.parryCancelLockout || 0) > 0) {
+    player.parryCancelLockout = Math.max(0, player.parryCancelLockout - safeDt);
+  }
+  if ((player.riposteWindow || 0) > 0) {
+    player.riposteWindow = Math.max(0, player.riposteWindow - safeDt);
+    if (player.riposteWindow <= 0) player.riposteTarget = null;
+  }
+  if ((player.execTimer || 0) > 0) player.execTimer = Math.max(0, player.execTimer - safeDt);
+  if ((player.thunderRefundCd || 0) > 0) player.thunderRefundCd = Math.max(0, player.thunderRefundCd - safeDt);
+  if ((player.crimsonRes3Cd || 0) > 0) player.crimsonRes3Cd = Math.max(0, player.crimsonRes3Cd - safeDt);
   if (player.hitFlash > 0) player.hitFlash = Math.max(0, player.hitFlash - safeDt);
   if (player.invincibleFlash > 0) player.invincibleFlash = Math.max(0, player.invincibleFlash - safeDt);
   if (player.stillWaterTimer > 0) {
@@ -287,7 +373,7 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
     player.iaiCooldownTimer = 0;
   }
 
-  // Directional movement input
+  // Directional movement input (stored BEFORE slash execution for vector-coupled lunges)
   let mx = typeof inp.moveX === 'number' ? inp.moveX : ((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
   let my = typeof inp.moveY === 'number' ? inp.moveY : ((inp.down ? 1 : 0) - (inp.up ? 1 : 0));
   const mLen = Math.hypot(mx, my);
@@ -295,6 +381,8 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
     mx /= mLen;
     my /= mLen;
   }
+  player.moveInputX = mx;
+  player.moveInputY = my;
 
   // Aim angle from pointer world coords or explicit angle or move vector
   if (typeof inp.aimAngle === 'number' && Number.isFinite(inp.aimAngle)) {
@@ -305,42 +393,153 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
     player.aimAngle = Math.atan2(my, mx);
   }
 
-  // Buffer actions for ultra-responsive combat feel
-  if (inp.iaiPressed) {
-    bufferPlayerAction(player, 'iai');
-  } else if (inp.dashPressed) {
-    bufferPlayerAction(player, 'dash');
-  } else if (inp.attackPressed) {
-    bufferPlayerAction(player, 'slash');
+  // Three-stage physical Iai traversal (travel -> brake -> recover)
+  if ((player.iaiTravelTimer || 0) > 0) {
+    player.iaiTravelTimer = Math.max(0, player.iaiTravelTimer - safeDt);
+    const progress = clamp(1 - player.iaiTravelTimer / Math.max(0.001, player.iaiTravelMax || 0.065), 0, 1);
+    const ease = 1 - Math.pow(1 - progress, 3);
+    const prevX = player.x;
+    const prevY = player.y;
+    player.x = lerp(player.iaiStartX, player.iaiEndX, ease);
+    player.y = lerp(player.iaiStartY, player.iaiEndY, ease);
+
+    const pal = (player.weapon && player.weapon.palette) || {};
+    state.vfx?.spawnAfterimage?.(player.x, player.y, player.facing, pal.iaiColor || '#3b6ea8', player.bobY || 0);
+    sweepIaiSegmentCut(state, prevX, prevY, player.x, player.y, player.aimAngle, Boolean(player._iaiFullIntent));
+
+    if (player.iaiTravelTimer <= 0) {
+      player.x = player.iaiEndX;
+      player.y = player.iaiEndY;
+      player.iaiBrakeTimer = player.iaiBrakeMax || 0.085;
+      player.guardGlintTimer = 0.26;
+      if (!player._iaiSheathePlayed) {
+        player._iaiSheathePlayed = true;
+        state.audio?.playSheatheClick?.();
+      }
+    }
+  } else if ((player.iaiBrakeTimer || 0) > 0) {
+    player.iaiBrakeTimer = Math.max(0, player.iaiBrakeTimer - safeDt);
   }
 
+  // Tick existing input buffer before processing new presses this frame
   if (player.inputBuffer && player.inputBuffer.timer > 0) {
     player.inputBuffer.timer = Math.max(0, player.inputBuffer.timer - safeDt);
-    if (player.inputBuffer.timer <= 0) player.inputBuffer.action = null;
+    if (player.inputBuffer.timer <= 0) clearInputBuffer(player);
   }
 
-  // Execute buffered or held actions
-  const buffered = player.inputBuffer?.action;
-  if (buffered === 'iai' && player.iaiCharges > 0 && player.iaiDashTimer <= 0) {
-    player.inputBuffer.action = null;
-    player.inputBuffer.timer = 0;
-    performPlayerIai(state);
-  } else if (buffered === 'dash' && player.dashCd <= 0 && player.iaiDashTimer <= 0) {
-    player.inputBuffer.action = null;
-    player.inputBuffer.timer = 0;
-    performEvadeDash(player, mx, my, state);
-  } else if ((buffered === 'slash' || inp.attackHeld) && player.attackCd <= 0 && player.iaiDashTimer <= 0) {
-    if (buffered === 'slash') {
-      player.inputBuffer.action = null;
-      player.inputBuffer.timer = 0;
+  // Buffer discrete presses by priority (dash:4 > iai:3 > charge_release:2 > slash:1)
+  if (inp.iaiPressed) bufferPlayerAction(player, 'iai');
+  if (inp.dashPressed) bufferPlayerAction(player, 'dash');
+
+  // Hold-to-Charge Heavy with anti-hold parry protection
+  if (inp.attackPressed) {
+    bufferPlayerAction(player, 'slash');
+    resetChargeState(player);
+  }
+  if (inp.attackHeld) {
+    player.chargeHoldTime = (player.chargeHoldTime || 0) + safeDt;
+    if (player.chargeHoldTime >= 0.14 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0) {
+      player.isCharging = true;
+      player.parryActiveTimer = 0;
+      player.chargeTimer = (player.chargeTimer || 0) + safeDt;
+      if (player.chargeTimer >= 0.30 && !player.chargeReadySignaled) {
+        player.chargeReadySignaled = true;
+        state.audio?.playChargeReady?.();
+        state.vfx?.spawnShockwave?.(player.x, player.y, 44, '#e8a934', 2.4);
+      }
+      if (player.chargeTimer >= 0.75) {
+        bufferPlayerAction(player, 'charge_release');
+        resetChargeState(player);
+      }
     }
-    performPlayerSlash(state, false);
+  } else if (player.wasAttackHeld) {
+    if (player.isCharging && player.chargeTimer >= 0.30) {
+      bufferPlayerAction(player, 'charge_release');
+    }
+    resetChargeState(player);
+  }
+  player.wasAttackHeld = Boolean(inp.attackHeld);
+
+  // Reactive parry cancel during attackCd > 0
+  if (
+    inp.attackPressed &&
+    player.attackCd > 0 &&
+    (player.parryCancelLockout || 0) <= 0 &&
+    (player.iaiTravelTimer || 0) <= 0 &&
+    (player.execTimer || 0) <= 0
+  ) {
+    const parryBounds = getParryWindowBounds(state);
+    const targets = getAllTargets(state);
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t || t.dead || !t.parryable) continue;
+      if (dist(player.x, player.y, t.x, t.y) <= 195) {
+        if (t.parryWindowActive || (t.parryRingProgress || 0) >= parryBounds.min) {
+          player.attackCd = 0;
+          player.parryCancelLockout = 0.24;
+          break;
+        }
+      }
+    }
+  }
+
+  // Execute buffered actions in strict priority order
+  const canChainIai = (ws.iaiMultiDash || 1) >= 2 && (player.iaiChainWindow || 0) > 0 && (player.iaiChainCount || 0) < (ws.iaiMultiDash || 1);
+  const inLockedAnim = (player.iaiTravelTimer || 0) > 0 || (player.execTimer || 0) > 0;
+  const buffered = player.inputBuffer?.action;
+
+  if (buffered === 'dash' && player.dashCd <= 0 && !inLockedAnim) {
+    player.iaiBrakeTimer = 0;
+    player.iaiDashTimer = 0;
+    resetChargeState(player);
+    clearInputBuffer(player);
+    performEvadeDash(player, mx, my, state);
+  } else if (buffered === 'iai' && !inLockedAnim) {
+    const execTarget = findExecutableTarget(state, 200);
+    if (execTarget) {
+      clearInputBuffer(player);
+      resetChargeState(player);
+      performPlayerExecution(state, execTarget);
+    } else if (player.iaiCharges > 0 || canChainIai) {
+      clearInputBuffer(player);
+      resetChargeState(player);
+      performPlayerIai(state);
+    }
+  } else if (buffered === 'charge_release' && !inLockedAnim) {
+    clearInputBuffer(player);
+    player.parryActiveTimer = 0;
+    performPlayerSlash(state, true, { isEdgePress: false, isChargedHeavy: true });
+  } else if (buffered === 'slash' && !inLockedAnim) {
+    const execTarget = findExecutableTarget(state, 145);
+    if (execTarget) {
+      clearInputBuffer(player);
+      performPlayerExecution(state, execTarget);
+    } else if ((player.riposteWindow || 0) > 0) {
+      clearInputBuffer(player);
+      performRiposteSlash(state, player.riposteTarget);
+    } else if ((player.dashTimer || 0) > 0 || (player.postDashWindow || 0) > 0) {
+      clearInputBuffer(player);
+      performDashThrustSlash(state);
+    } else if (player.attackCd <= 0) {
+      clearInputBuffer(player);
+      player.parryActiveTimer = COMBAT_PHYSICS.PLAYER_PARRY_FRAMES_SEC ?? 0.12;
+      performPlayerSlash(state, false, { isEdgePress: true });
+    }
+  } else if (
+    inp.attackHeld &&
+    !player.isCharging &&
+    player.attackCd <= 0 &&
+    !inLockedAnim &&
+    (player.dashTimer || 0) <= 0
+  ) {
+    player.parryActiveTimer = 0;
+    performPlayerSlash(state, false, { isEdgePress: false });
   }
 
   // Compute movement speed with relic/perk/resonance bonuses
   let moveSpeed = ws.moveSpeed || 318;
   if (hasRelic(state, 'wind_chime')) moveSpeed *= 1.10;
-  if (getResonanceTier(state, 'wind') >= 3) moveSpeed *= 1.12;
+  if (getResonanceTier(state, 'wind') >= 3) moveSpeed *= 1.14;
   if (getPerkLevel(state, 'still_water') >= 2 && player.stillWaterTimer > 0) moveSpeed *= 1.15;
 
   // Exponential lunge impulse damping (Math.pow(0.0004, dt))
@@ -350,24 +549,31 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
   if (Math.abs(player.lungeVx) < 2) player.lungeVx = 0;
   if (Math.abs(player.lungeVy) < 2) player.lungeVy = 0;
 
-  if (player.dashTimer > 0) {
+  if ((player.iaiTravelTimer || 0) > 0 || (player.execTimer || 0) > 0) {
+    player.vx = 0;
+    player.vy = 0;
+  } else if (player.dashTimer > 0) {
     player.vx = player.dashVx;
     player.vy = player.dashVy;
     if (Math.random() < 0.42) {
       const pal = (player.weapon && player.weapon.palette) || {};
       state.vfx?.spawnAfterimage?.(player.x, player.y, player.facing, pal.scarfColor || '#3b6ea8', player.bobY || 0);
     }
+    player.x += player.vx * safeDt;
+    player.y += player.vy * safeDt;
   } else {
-    const slowFactor = player.activeSlashTimer > 0 ? 0.52 : 1.0;
+    let slowFactor = 1.0;
+    if ((player.iaiBrakeTimer || 0) > 0) slowFactor = 0.35;
+    else if (player.isCharging) slowFactor = 0.78;
+    else if (player.activeSlashTimer > 0) slowFactor = 0.75;
     player.vx = mx * moveSpeed * slowFactor + player.lungeVx;
     player.vy = my * moveSpeed * slowFactor + player.lungeVy;
+    player.x += player.vx * safeDt;
+    player.y += player.vy * safeDt;
   }
 
-  player.x += player.vx * safeDt;
-  player.y += player.vy * safeDt;
-
   // Update facing when idle-moving
-  if (player.activeSlashTimer <= 0) {
+  if (player.activeSlashTimer <= 0 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0) {
     if (Math.abs(mx) > 0.08) {
       player.facing = mx > 0 ? 1 : -1;
     } else if (typeof inp.mouseWorldX === 'number') {
@@ -380,8 +586,8 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
     }
   }
 
-  // Push out of unbroken solid props
-  if (state && Array.isArray(state.props)) {
+  // Push out of unbroken solid props (skip while phasing through Iai travel)
+  if ((player.iaiTravelTimer || 0) <= 0 && state && Array.isArray(state.props)) {
     for (let i = 0; i < state.props.length; i++) {
       const p = state.props[i];
       if (!p || p.broken || p.destroyed || p.type === 'dummy') continue;
@@ -402,6 +608,6 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
   player.x = clamp(player.x, pad, ARENA.W - pad);
   player.y = clamp(player.y, pad, ARENA.H - pad);
 
-  const isMoving = mLen > 0.08 && player.dashTimer <= 0;
+  const isMoving = mLen > 0.08 && player.dashTimer <= 0 && (player.iaiTravelTimer || 0) <= 0 && (player.execTimer || 0) <= 0;
   updatePlayerGaitAndScarf(player, isMoving, safeDt, timeSec);
 }

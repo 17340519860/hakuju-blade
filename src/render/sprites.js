@@ -226,6 +226,56 @@ function drawCrimsonMarks(ctx, entity, timeSec, radius) {
   ctx.restore();
 }
 
+function drawExecutionSeal(ctx, x, y, radius, timeSec, isBoss = false) {
+  const pulse = 1 + Math.sin(timeSec * 14) * 0.09;
+  const sealR = Math.max(isBoss ? 22 : 15, radius * (isBoss ? 0.62 : 0.68)) * pulse;
+  ctx.save();
+  ctx.translate(x, y - (isBoss ? 6 : 2));
+
+  // Outer pulsing vermilion warning halo
+  ctx.strokeStyle = 'rgba(220, 38, 38, 0.44)';
+  ctx.lineWidth = isBoss ? 4.4 : 3.0;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR + 5 + Math.sin(timeSec * 14) * 2.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Warm ivory-crimson inner disc
+  const fillGrad = ctx.createRadialGradient(0, -sealR * 0.25, sealR * 0.1, 0, 0, sealR);
+  fillGrad.addColorStop(0, 'rgba(255, 224, 214, 0.92)');
+  fillGrad.addColorStop(0.52, 'rgba(220, 38, 38, 0.88)');
+  fillGrad.addColorStop(1, 'rgba(185, 28, 28, 0.94)');
+  ctx.fillStyle = fillGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner ivory hairline & bold outer crimson ring
+  ctx.strokeStyle = '#fff5f2';
+  ctx.lineWidth = isBoss ? 2.2 : 1.7;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR - 2.3, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = isBoss ? 3.2 : 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, sealR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp white 「决」 kanji
+  const fontSize = Math.round(sealR * 1.18);
+  ctx.font = `900 ${fontSize}px "Noto Serif SC", "Microsoft YaHei", serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.strokeStyle = 'rgba(127, 29, 29, 0.55)';
+  ctx.lineWidth = 2.6;
+  ctx.strokeText('决', 0, 1);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('决', 0, 1);
+
+  ctx.restore();
+}
+
 function drawStatusGauges(ctx, entity, yOffset, barWidth = 46) {
   if (!entity || entity.dead) return;
   const maxHp = Math.max(1, entity.maxHp || 1);
@@ -271,18 +321,6 @@ function drawStatusGauges(ctx, entity, yOffset, barWidth = 46) {
       ctx.fillStyle = entity.postureBrokenTimer > 0 ? '#ff6a26' : '#dfa534';
       ctx.fill();
     }
-  }
-
-  // Posture-broken stagger tag
-  if (entity.postureBrokenTimer > 0) {
-    ctx.font = '800 12px "Noto Serif SC", "Microsoft YaHei", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 3.2;
-    ctx.strokeText('破势', 0, -4);
-    ctx.fillStyle = '#d9532f';
-    ctx.fillText('破势', 0, -4);
   }
 
   ctx.restore();
@@ -418,6 +456,12 @@ export function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
   const sx = player.sx || 1;
   const sy = player.sy || 1;
   const isDashing = (player.iaiDashTimer || 0) > 0 || (player.dashTimer || 0) > 0;
+  const showInvulnBlink = (player.invulnTimer || 0) > 0
+    && (player.dashTimer || 0) <= 0
+    && (player.iaiDashTimer || 0) <= 0
+    && (player.iaiTravelTimer || 0) <= 0
+    && (player.execTimer || 0) <= 0;
+  const invulnAlpha = showInvulnBlink ? (Math.floor(timeSec * 24) % 2 === 0 ? 0.48 : 0.92) : 1.0;
   const flashHurt = (player.hitFlash || 0) > 0;
   const walkSwing = Math.sin(player.walkPhase || 0) * (Math.hypot(player.vx || 0, player.vy || 0) > 18 ? 7 : 0.8);
 
@@ -446,12 +490,37 @@ export function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
     ctx.ellipse(0, 19, r, r * 0.34, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
+  if ((player.riposteWindow || 0) > 0) {
+    const rp = 0.72 + Math.sin(timeSec * 18) * 0.28;
+    const rr = 34 + Math.sin(timeSec * 12) * 3.5;
+    const haloGrad = ctx.createRadialGradient(0, -2, 8, 0, -2, rr + 6);
+    haloGrad.addColorStop(0, `rgba(254, 240, 138, ${0.26 * rp})`);
+    haloGrad.addColorStop(0.7, `rgba(245, 158, 11, ${0.18 * rp})`);
+    haloGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(0, -2, rr + 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(217, 119, 6, ${0.78 * rp})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 18, rr * 0.92, rr * 0.32, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(254, 243, 199, ${0.9 * rp})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, -2, rr * 0.84, timeSec * 2.8, timeSec * 2.8 + Math.PI * 1.45);
+    ctx.stroke();
+  }
   ctx.restore();
 
   // 2. Inertial 4-segment ribbon scarf (in world space, behind body)
   if (Array.isArray(player.scarfNodes) && player.scarfNodes.length >= 2) {
     const nodes = player.scarfNodes;
     ctx.save();
+    ctx.globalAlpha = invulnAlpha;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     // Ink contour
@@ -475,7 +544,7 @@ export function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
   // 3. Main swordsman layered rig
   ctx.save();
   ctx.translate(player.x, player.y + bob);
-  if (isDashing) ctx.globalAlpha = 0.82;
+  ctx.globalAlpha = (isDashing ? 0.82 : 1.0) * invulnAlpha;
   ctx.rotate(player.tilt || 0);
   ctx.scale(facing * sx, sy);
 
@@ -662,6 +731,7 @@ export function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
 
   ctx.save();
   ctx.translate(bladeOx, bladeOy);
+  ctx.globalAlpha = invulnAlpha;
   ctx.rotate(bladeAngle);
   if (Math.cos(bladeAngle) < 0) ctx.scale(1, -1);
 
@@ -711,6 +781,62 @@ export function draw2DSwordsman(ctx, player, weaponPalette, timeSec) {
       36 * (0.6 + gRatio * 0.65),
       gRatio
     );
+  }
+
+  // 6. Charge Heavy shrinking amber-gold ring & full-charge glint star
+  if (player.isCharging) {
+    const progress = clamp((player.chargeTimer || 0) / 0.30, 0, 1);
+    const ready = progress >= 1;
+    const tsubaX = player.x + facing * 12;
+    const tsubaY = player.y + 2 + bob;
+    const targetR = 22;
+    const startR = 54;
+    const ringR = lerp(startR, targetR, progress);
+
+    ctx.save();
+    ctx.translate(player.x, player.y - 2 + bob);
+
+    // Subtle target circle
+    ctx.strokeStyle = ready ? 'rgba(254, 240, 138, 0.96)' : 'rgba(217, 119, 6, 0.45)';
+    ctx.lineWidth = ready ? 2.8 : 1.5;
+    ctx.setLineDash(ready ? [] : [5, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, targetR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (ready) {
+      const pulse = 0.8 + Math.sin(timeSec * 36) * 0.2;
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.88)';
+      ctx.lineWidth = 6.2 * pulse;
+      ctx.beginPath();
+      ctx.arc(0, 0, targetR + 2 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, targetR + 2 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(255, 251, 235, 0.82)';
+      ctx.lineWidth = 5.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (ready) {
+      const glintPulse = 0.82 + Math.sin(timeSec * 36) * 0.18;
+      drawGuardGlintStar(ctx, tsubaX, tsubaY, 18 * glintPulse, 0.96);
+    }
   }
 }
 
@@ -1151,15 +1277,17 @@ function drawEnemyVectorBody(ctx, enemy, timeSec) {
     ctx.lineTo(8, -16);
     ctx.stroke();
     // Red-sealed sake bomb barrel held high
+    const isBomberHot = enemy.state === 'fuse_windup' || enemy.state === 'kicked';
+    const barrelFlash = isBomberHot ? (Math.floor(timeSec * 30) % 2 === 0) : false;
     ctx.save();
-    ctx.translate(4, -29 + Math.sin(timeSec * 12) * 1.5);
+    ctx.translate(4, -29 + Math.sin(timeSec * (isBomberHot ? 32 : 12)) * (isBomberHot ? 2.6 : 1.5));
     drawRoundedRectPath(ctx, -10, -8, 20, 17, 6);
-    ctx.fillStyle = '#d4b483';
+    ctx.fillStyle = isBomberHot ? (barrelFlash ? '#ef4444' : '#f59e0b') : '#d4b483';
     ctx.fill();
-    ctx.strokeStyle = '#4a311e';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isBomberHot ? '#fff3cf' : '#4a311e';
+    ctx.lineWidth = isBomberHot ? 2.2 : 1.6;
     ctx.stroke();
-    ctx.fillStyle = '#dc3c3c';
+    ctx.fillStyle = isBomberHot && barrelFlash ? '#fef08a' : '#dc3c3c';
     ctx.fillRect(-4, -5, 8, 10);
     // Sizzling fuse spark
     ctx.strokeStyle = '#3b2b1e';
@@ -1168,9 +1296,9 @@ function drawEnemyVectorBody(ctx, enemy, timeSec) {
     ctx.moveTo(0, -8);
     ctx.quadraticCurveTo(6, -15, 11, -12);
     ctx.stroke();
-    ctx.fillStyle = timeSec % 0.14 < 0.07 ? '#ffdf6b' : '#ff6b35';
+    ctx.fillStyle = (timeSec % (isBomberHot ? 0.08 : 0.14) < (isBomberHot ? 0.04 : 0.07)) ? '#ffdf6b' : '#ff6b35';
     ctx.beginPath();
-    ctx.arc(11, -12, 3.8 + Math.sin(timeSec * 30) * 1.2, 0, Math.PI * 2);
+    ctx.arc(11, -12, (isBomberHot ? 6.0 : 3.8) + Math.sin(timeSec * (isBomberHot ? 48 : 30)) * 1.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -1230,6 +1358,39 @@ export function drawEnemy(ctx, enemy, timeSec) {
 
   // High-visibility shrinking red parry telegraph ring
   drawParryTelegraphRing(ctx, enemy, radius + 4, timeSec, false);
+
+  // Bomber fuse_windup / kicked warning ring telegraph
+  if (enemy.type === 'bomber' && (enemy.state === 'fuse_windup' || enemy.state === 'kicked')) {
+    const isKicked = enemy.state === 'kicked';
+    const prog = clamp(enemy.fuseProgress || 0, 0, 1);
+    const pulse = 0.8 + Math.sin(timeSec * 36) * 0.2;
+    const blastHintR = isKicked ? radius + 22 + Math.sin(timeSec * 36) * 5 : lerp(118, radius + 12, prog);
+
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y);
+    ctx.fillStyle = `rgba(239, 68, 68, ${isKicked ? 0.20 * pulse : lerp(0.08, 0.28, prog)})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, isKicked ? blastHintR : Math.min(blastHintR, 118), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 245, 240, 0.86)';
+    ctx.lineWidth = 5.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, blastHintR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = pulse > 0.88 ? '#f59e0b' : '#dc2626';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, blastHintR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Posture-broken crimson 「决」 execution seal
+  if ((enemy.postureBrokenTimer || 0) > 0) {
+    drawExecutionSeal(ctx, enemy.x, enemy.y, radius, timeSec, false);
+  }
 
   // Light-mode HP & posture bar
   drawStatusGauges(ctx, enemy, -radius - 26, enemy.eliteAffix ? 56 : 44);
@@ -1593,16 +1754,8 @@ export function drawBoss(ctx, boss, timeSec) {
   drawCrimsonMarks(ctx, boss, timeSec, radius + 8);
   drawParryTelegraphRing(ctx, boss, radius + 10, timeSec, true);
 
-  if (boss.postureBrokenTimer > 0) {
-    ctx.save();
-    ctx.font = '800 15px "Noto Serif SC", serif';
-    ctx.textAlign = 'center';
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-    ctx.lineWidth = 4;
-    ctx.strokeText('破势 · 可处决!', boss.x, boss.y - radius - 42);
-    ctx.fillStyle = '#d94c2f';
-    ctx.fillText('破势 · 可处决!', boss.x, boss.y - radius - 42);
-    ctx.restore();
+  if ((boss.postureBrokenTimer || 0) > 0) {
+    drawExecutionSeal(ctx, boss.x, boss.y, radius, timeSec, true);
   }
 }
 
