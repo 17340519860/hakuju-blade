@@ -18,11 +18,19 @@ const DEFAULT_WEAPON_PALETTE = {
 const ELITE_BADGE_MAP = {
   swift: { glyph: '疾', color: '#2b8a8f', ring: 'rgba(43, 138, 143, 0.55)' },
   haste: { glyph: '疾', color: '#2b8a8f', ring: 'rgba(43, 138, 143, 0.55)' },
-  armored: { glyph: '罡', color: '#b97724', ring: 'rgba(185, 119, 36, 0.55)' },
-  iron: { glyph: '罡', color: '#b97724', ring: 'rgba(185, 119, 36, 0.55)' },
+  armored: { glyph: '罡', color: '#c49133', ring: 'rgba(196, 145, 51, 0.58)' },
+  iron: { glyph: '罡', color: '#c49133', ring: 'rgba(196, 145, 51, 0.58)' },
+  vanguard: { glyph: '罡', color: '#c49133', ring: 'rgba(196, 145, 51, 0.62)' },
+  mirror: { glyph: '镜', color: '#2c7a62', ring: 'rgba(44, 122, 98, 0.58)' },
+  duelist: { glyph: '连', color: '#dc4a4a', ring: 'rgba(220, 74, 74, 0.58)' },
+  tether: { glyph: '契', color: '#b83232', ring: 'rgba(184, 50, 50, 0.58)' },
+  volatile: { glyph: '业', color: '#d46c92', ring: 'rgba(212, 108, 146, 0.62)' },
+  phantom: { glyph: '影', color: '#3b6ea8', ring: 'rgba(59, 110, 168, 0.58)' },
+  frenzied: { glyph: '狂', color: '#c83e3b', ring: 'rgba(200, 62, 59, 0.60)' },
+  frenzy: { glyph: '狂', color: '#c83e3b', ring: 'rgba(200, 62, 59, 0.60)' },
+  thunderbound: { glyph: '雷', color: '#2574a9', ring: 'rgba(37, 116, 169, 0.60)' },
   thunder: { glyph: '雷', color: '#2574a9', ring: 'rgba(37, 116, 169, 0.55)' },
-  sakura: { glyph: '樱', color: '#d45a82', ring: 'rgba(212, 90, 130, 0.55)' },
-  frenzy: { glyph: '狂', color: '#c83e3b', ring: 'rgba(200, 62, 59, 0.55)' },
+  sakura: { glyph: '樱', color: '#d46c92', ring: 'rgba(212, 90, 130, 0.55)' },
   shadow: { glyph: '影', color: '#4d5870', ring: 'rgba(77, 88, 112, 0.55)' },
   vampiric: { glyph: '血', color: '#b83232', ring: 'rgba(184, 50, 50, 0.55)' }
 };
@@ -285,6 +293,25 @@ function drawStatusGauges(ctx, entity, yOffset, barWidth = 46) {
 
   ctx.save();
   ctx.translate(entity.x, entity.y + yOffset);
+
+  // Crisp gold vanguard shield sub-bar above HP
+  const maxShield = entity.maxVanguardShield || 0;
+  const curShield = entity.vanguardShield || 0;
+  if (maxShield > 0 && curShield > 0) {
+    const shRatio = clamp(curShield / maxShield, 0, 1);
+    const sy = -8.5;
+    drawRoundedRectPath(ctx, bx - 1, sy - 0.8, barWidth + 2, 5.2, 2.5);
+    ctx.fillStyle = 'rgba(255, 251, 236, 0.94)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(196, 145, 51, 0.65)';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    drawRoundedRectPath(ctx, bx, sy, Math.max(2, barWidth * shRatio), 3.6, 1.8);
+    ctx.fillStyle = '#d4a03a';
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillRect(bx + 1, sy + 0.5, Math.max(0, barWidth * shRatio - 2), 1.1);
+  }
 
   if (showHp) {
     // Crisp frosted ivory HP bar
@@ -1317,18 +1344,81 @@ export function drawEnemy(ctx, enemy, timeSec) {
   if (!enemy || enemy.dead) return;
   const radius = enemy.radius || 22;
 
-  // Ground shadow + Elite affix aura
+  // Fading indigo wind teleport trail for Phantom elites
+  if (enemy.phantomTrail && enemy.phantomTrail.timer > 0) {
+    const tr = enemy.phantomTrail;
+    const tAlpha = clamp(tr.timer / (tr.maxTimer || 0.48), 0, 1);
+    ctx.save();
+    ctx.globalAlpha = tAlpha * 0.78;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10 * tAlpha;
+    ctx.beginPath();
+    ctx.moveTo(tr.x1, tr.y1);
+    ctx.lineTo(tr.x2, tr.y2);
+    ctx.stroke();
+    ctx.strokeStyle = '#3b6ea8';
+    ctx.lineWidth = 5 * tAlpha;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(tr.x1, tr.y1);
+    ctx.lineTo(tr.x2, tr.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(59, 110, 168, 0.35)';
+    ctx.beginPath();
+    ctx.arc(tr.x1, tr.y1, radius * 0.65 * tAlpha, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Ground shadow + Elite affix aura + enraged flame aura
   ctx.save();
   ctx.translate(enemy.x, enemy.y);
   drawContactShadow(ctx, radius * 0.85, radius * 0.34, 0.19, 18);
 
   if (enemy.eliteAffix) {
-    const badge = ELITE_BADGE_MAP[enemy.eliteAffix] || { glyph: '精英', color: '#c9882c', ring: 'rgba(201,136,44,0.55)' };
+    const badge = ELITE_BADGE_MAP[enemy.eliteAffix] || { glyph: '将', color: '#c49133', ring: 'rgba(196,145,51,0.55)' };
     ctx.strokeStyle = badge.ring;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.ellipse(0, 17, radius + 9 + Math.sin(timeSec * 6) * 2, (radius + 9) * 0.38, 0, 0, Math.PI * 2);
     ctx.stroke();
+    if (enemy.secondaryAffix) {
+      const badge2 = ELITE_BADGE_MAP[enemy.secondaryAffix] || badge;
+      ctx.strokeStyle = badge2.ring;
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.ellipse(0, 17, radius + 14 + Math.cos(timeSec * 5) * 2, (radius + 14) * 0.40, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Enraged crimson flame aura (frenzied < 55% HP)
+  if (enemy.enraged) {
+    const pulse = 0.8 + Math.sin(timeSec * 18) * 0.2;
+    const auraGrad = ctx.createRadialGradient(0, -4, radius * 0.3, 0, -4, radius + 22);
+    auraGrad.addColorStop(0, `rgba(220, 74, 74, ${0.26 * pulse})`);
+    auraGrad.addColorStop(0.65, `rgba(212, 108, 146, ${0.14 * pulse})`);
+    auraGrad.addColorStop(1, 'rgba(220, 74, 74, 0)');
+    ctx.fillStyle = auraGrad;
+    ctx.beginPath();
+    ctx.arc(0, -4, radius + 22, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 6; i++) {
+      const a = timeSec * 5.2 + (Math.PI * 2 * i) / 6;
+      const fx = Math.cos(a) * (radius + 8);
+      const fy = Math.sin(a) * (radius * 0.5 + 4) - Math.abs(Math.sin(timeSec * 12 + i)) * 9;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(220, 74, 74, 0.72)' : 'rgba(244, 168, 104, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(fx, fy - 11);
+      ctx.quadraticCurveTo(fx + 5, fy - 2, fx, fy + 4);
+      ctx.quadraticCurveTo(fx - 5, fy - 2, fx, fy - 11);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   ctx.restore();
 
@@ -1352,6 +1442,121 @@ export function drawEnemy(ctx, enemy, timeSec) {
       drawEnemyVectorBody(c, enemy, timeSec);
     }
   });
+
+  // Golden geometric Vanguard super-armor shield halo
+  if ((enemy.vanguardShield || 0) > 0) {
+    const shR = radius + 14;
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y - 2);
+    ctx.rotate(timeSec * 0.7);
+    ctx.strokeStyle = 'rgba(255, 248, 224, 0.85)';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    for (let s = 0; s < 6; s++) {
+      const a = (Math.PI * 2 * s) / 6;
+      const px = Math.cos(a) * shR;
+      const py = Math.sin(a) * shR;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#c49133';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(196, 145, 51, 0.08)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Orbiting white-jade mirror shields (Mirror affix)
+  const mCount = enemy.mirrorShields || 0;
+  if (mCount > 0) {
+    const baseA = enemy.mirrorAngle ?? timeSec * 2.1;
+    const orbR = radius + 19;
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y - 4);
+    for (let m = 0; m < mCount; m++) {
+      const a = baseA + (Math.PI * 2 * m) / mCount;
+      const mx = Math.cos(a) * orbR;
+      const my = Math.sin(a) * (orbR * 0.68);
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(a + Math.PI * 0.5);
+      // Mirror backing aura
+      ctx.fillStyle = 'rgba(44, 122, 98, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Carved white-jade mirror octagon
+      ctx.fillStyle = '#f2fbf8';
+      ctx.strokeStyle = '#2c7a62';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-7, -4.5);
+      ctx.lineTo(7, -4.5);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(7, 4.5);
+      ctx.lineTo(-7, 4.5);
+      ctx.lineTo(-10, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Sunlit gleam line
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-4, -2);
+      ctx.lineTo(4, -2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Interruptible sky-indigo channel ring ("破法") for Thunderbound & Shura Monk
+  if ((enemy.channelTimer || 0) > 0) {
+    const maxCh = Math.max(0.1, enemy.channelMaxTimer || 1.35);
+    const prog = clamp(1 - enemy.channelTimer / maxCh, 0, 1);
+    const chR = lerp(radius + 18, radius + 44, prog);
+    const pulse = 0.8 + Math.sin(timeSec * 24) * 0.2;
+    ctx.save();
+    ctx.translate(enemy.x, enemy.y - 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, chR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#3b6ea8';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, chR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * prog);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(59, 110, 168, ${0.42 * pulse})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 46, timeSec * 2.2, timeSec * 2.2 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Crisp 「破法」 cue seal above head
+    drawRoundedRectPath(ctx, -18, -radius - 58, 36, 17, 6);
+    ctx.fillStyle = 'rgba(240, 247, 255, 0.94)';
+    ctx.fill();
+    ctx.strokeStyle = '#3b6ea8';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#255a8f';
+    ctx.font = '800 10px "Noto Serif SC", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('破法', 0, -radius - 49);
+    ctx.restore();
+  }
 
   // Crimson mark petals
   drawCrimsonMarks(ctx, enemy, timeSec, radius);
@@ -1392,27 +1597,36 @@ export function drawEnemy(ctx, enemy, timeSec) {
     drawExecutionSeal(ctx, enemy.x, enemy.y, radius, timeSec, false);
   }
 
-  // Light-mode HP & posture bar
+  // Light-mode HP, vanguard shield & posture bar
   drawStatusGauges(ctx, enemy, -radius - 26, enemy.eliteAffix ? 56 : 44);
 
-  // Elite badge glyph next to bar
+  // Elite badge glyph(s) next to bar
   if (enemy.eliteAffix) {
-    const badge = ELITE_BADGE_MAP[enemy.eliteAffix] || { glyph: '将', color: '#b97724' };
-    ctx.save();
-    ctx.translate(enemy.x - 35, enemy.y - radius - 23);
-    ctx.fillStyle = badge.color;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#fffdf8';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 10px "Noto Serif SC", serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(badge.glyph, 0, 0.5);
-    ctx.restore();
+    const badges = [enemy.eliteAffix];
+    if (enemy.secondaryAffix && enemy.secondaryAffix !== enemy.eliteAffix) {
+      badges.push(enemy.secondaryAffix);
+    }
+    const barLeft = enemy.x - (enemy.eliteAffix ? 35 : 29);
+    const barY = enemy.y - radius - 23 - ((enemy.vanguardShield || 0) > 0 ? 4 : 0);
+    for (let bi = 0; bi < badges.length; bi++) {
+      const badge = ELITE_BADGE_MAP[badges[bi]] || { glyph: '将', color: '#c49133' };
+      const bx = badges.length > 1 ? barLeft - bi * 18 : barLeft;
+      ctx.save();
+      ctx.translate(bx, barY);
+      ctx.fillStyle = badge.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fffdf8';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 10px "Noto Serif SC", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge.glyph, 0, 0.5);
+      ctx.restore();
+    }
   }
 }
 
@@ -1718,14 +1932,49 @@ export function drawBoss(ctx, boss, timeSec) {
   const radius = boss.radius || 38;
   const id = boss.bossId || boss.id || 'fujiwara';
   const phase2 = (boss.phase || 1) >= 2;
+  const phase3 = (boss.phase || 1) >= 3;
+  const shuraDepth = boss.shuraDepth || 0;
 
   ctx.save();
   ctx.translate(boss.x, boss.y);
   drawContactShadow(ctx, radius * 1.15, radius * 0.42, 0.23, 30);
 
+  // Rotating Shura crimson-gold solar halo (intensified in Phase 3 Awakening)
+  if (shuraDepth > 0) {
+    const haloR = radius + (phase3 ? 34 : 26);
+    ctx.save();
+    ctx.translate(0, -10);
+    ctx.rotate(timeSec * (phase3 ? 0.95 : 0.48));
+    ctx.strokeStyle = phase3 ? 'rgba(220, 74, 74, 0.58)' : 'rgba(196, 145, 51, 0.46)';
+    ctx.lineWidth = phase3 ? 3.8 : 2.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = phase3 ? 'rgba(196, 145, 51, 0.85)' : 'rgba(220, 74, 74, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash(phase3 ? [10, 6] : [8, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, haloR + (phase3 ? 8 : 5), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const rays = phase3 ? 12 : 8;
+    for (let i = 0; i < rays; i++) {
+      const a = (Math.PI * 2 * i) / rays;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (haloR - 2), Math.sin(a) * (haloR - 2));
+      ctx.lineTo(Math.cos(a) * (haloR + (phase3 ? 16 : 9)), Math.sin(a) * (haloR + (phase3 ? 16 : 9)));
+      ctx.strokeStyle = i % 2 === 0 ? '#dc4a4a' : '#c49133';
+      ctx.lineWidth = phase3 ? 2.6 : 1.8;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Subtle floor pressure ring matching Boss Act
-  ctx.strokeStyle = phase2 ? 'rgba(220, 74, 74, 0.48)' : 'rgba(216, 178, 104, 0.46)';
-  ctx.lineWidth = phase2 ? 3.2 : 2.2;
+  ctx.strokeStyle = phase3 ? 'rgba(220, 74, 74, 0.72)' : (phase2 ? 'rgba(220, 74, 74, 0.48)' : 'rgba(216, 178, 104, 0.46)');
+  ctx.lineWidth = phase3 ? 3.8 : (phase2 ? 3.2 : 2.2);
   ctx.beginPath();
   ctx.ellipse(0, 26, radius + 16 + Math.sin(timeSec * 4) * 3, (radius + 16) * 0.34, 0, 0, Math.PI * 2);
   ctx.stroke();
@@ -1840,7 +2089,7 @@ export function drawProjectile(ctx, proj, timeSec) {
     ctx.beginPath();
     ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
     ctx.fill();
-  } else if (kind === 'sword_wave' || kind === 'crescent') {
+  } else if (kind === 'sword_wave' || kind === 'crescent' || kind === 'wind_crescent') {
     ctx.rotate(angle);
     const sz = Math.max(18, r * 1.55);
     const waveCol = proj.color || (reflected ? '#3b82b8' : '#385d8a');
@@ -1854,6 +2103,35 @@ export function drawProjectile(ctx, proj, timeSec) {
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.arc(0, 0, sz, -1.02, 1.02, false);
+    ctx.stroke();
+  } else if (kind === 'crimson_orb') {
+    const pulse = 1 + Math.sin(timeSec * 14) * 0.12;
+    const orbR = Math.max(14, r) * pulse;
+    if (proj.blastRadius > 0) {
+      ctx.strokeStyle = reflected ? 'rgba(59, 110, 168, 0.46)' : 'rgba(212, 108, 146, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, orbR + 10, timeSec * 2.5, timeSec * 2.5 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const g = ctx.createRadialGradient(-orbR * 0.25, -orbR * 0.25, 2, 0, 0, orbR);
+    if (reflected) {
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.5, '#7ab8e8');
+      g.addColorStop(1, '#3b6ea8');
+    } else {
+      g.addColorStop(0, '#fff2f5');
+      g.addColorStop(0.5, '#e85b7a');
+      g.addColorStop(1, '#c92a48');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, orbR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = reflected ? '#fff3cf' : '#ffffff';
+    ctx.lineWidth = 2.4;
     ctx.stroke();
   } else if (kind === 'petal' || kind === 'homing_petal') {
     ctx.rotate(angle);
@@ -2021,4 +2299,219 @@ export function drawProp(ctx, prop, timeSec) {
   }
 
   ctx.restore();
+}
+
+/**
+ * Animated golden-vermilion energy bonds linking `tether` casters to protected allies.
+ * Tension flashes sharply as distance approaches the 400px snap threshold.
+ */
+export function drawShuraTethers(ctx, state, timeSec = 0) {
+  if (!state || !Array.isArray(state.enemies) || state.enemies.length === 0) return;
+
+  for (let i = 0; i < state.enemies.length; i++) {
+    const caster = state.enemies[i];
+    if (!caster || caster.dead || !Array.isArray(caster.tetherTargets) || caster.tetherTargets.length === 0) continue;
+
+    for (let k = 0; k < caster.tetherTargets.length; k++) {
+      const targetId = caster.tetherTargets[k];
+      let ally = null;
+      for (let j = 0; j < state.enemies.length; j++) {
+        const cand = state.enemies[j];
+        if (cand && !cand.dead && cand.id === targetId) {
+          ally = cand;
+          break;
+        }
+      }
+      if (!ally) continue;
+
+      const dx = ally.x - caster.x;
+      const dy = ally.y - caster.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const nx = -dy / d;
+      const ny = dx / d;
+      const tension = clamp((d - 220) / 180, 0, 1);
+      const waveAmp = lerp(12, 3, tension) + Math.sin(timeSec * (tension > 0.6 ? 26 : 9) + k) * (tension > 0.6 ? 5 : 2.5);
+      const midX = (caster.x + ally.x) * 0.5 + nx * waveAmp;
+      const midY = (caster.y + ally.y) * 0.5 + ny * waveAmp;
+      const flash = tension > 0.55 && Math.sin(timeSec * 32) > 0;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      // Crisp ivory outer backing for high daylight legibility
+      ctx.strokeStyle = 'rgba(255, 250, 240, 0.78)';
+      ctx.lineWidth = 6.2 + tension * 2.0;
+      ctx.beginPath();
+      ctx.moveTo(caster.x, caster.y - 4);
+      ctx.quadraticCurveTo(midX, midY - 4, ally.x, ally.y - 4);
+      ctx.stroke();
+
+      // Main golden-vermilion energy strand
+      ctx.strokeStyle = flash ? '#ff3d47' : (tension > 0.55 ? '#dc4a4a' : '#c49133');
+      ctx.lineWidth = flash ? 3.8 : 2.8;
+      ctx.beginPath();
+      ctx.moveTo(caster.x, caster.y - 4);
+      ctx.quadraticCurveTo(midX, midY - 4, ally.x, ally.y - 4);
+      ctx.stroke();
+
+      // Moving energy beads along curve
+      for (let b = 0; b < 3; b++) {
+        const u = (timeSec * 0.9 + b / 3) % 1;
+        const inv = 1 - u;
+        const bx = inv * inv * caster.x + 2 * inv * u * midX + u * u * ally.x;
+        const by = inv * inv * (caster.y - 4) + 2 * inv * u * (midY - 4) + u * u * (ally.y - 4);
+        ctx.fillStyle = flash ? '#fff2f2' : '#ffdf75';
+        ctx.strokeStyle = '#dc4a4a';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.6 + tension * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Midpoint snap warning cue when near 400px break distance
+      if (tension > 0.72) {
+        drawRoundedRectPath(ctx, midX - 16, midY - 14, 32, 16, 5);
+        ctx.fillStyle = 'rgba(255, 244, 240, 0.94)';
+        ctx.fill();
+        ctx.strokeStyle = '#dc4a4a';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = '#b83232';
+        ctx.font = '800 9px "Noto Serif SC", "Microsoft YaHei", serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('断契', midX, midY - 6);
+      }
+      ctx.restore();
+    }
+  }
+}
+
+/**
+ * Daylight carved stone & talisman shrine pillars for interactive Shura Beacons.
+ */
+export function drawShuraBeacons(ctx, state, timeSec = 0) {
+  if (!state || !Array.isArray(state.shuraBeacons) || state.shuraBeacons.length === 0) return;
+
+  for (let i = 0; i < state.shuraBeacons.length; i++) {
+    const b = state.shuraBeacons[i];
+    if (!b || b.broken || b.destroyed) continue;
+
+    const isSakura = b.kind === 'sakura';
+    const primary = isSakura ? '#d46c92' : '#3b6ea8';
+    const accent = isSakura ? '#dc4a4a' : '#c49133';
+    const glyph = isSakura ? '樱' : '雷';
+    const pulseMax = Math.max(0.1, b.pulseInterval || 4.0);
+    const pulseProg = clamp(1 - (b.pulseTimer || 0) / pulseMax, 0, 1);
+    const auraR = Math.min(240, b.auraRadius || 230);
+    const floatY = Math.sin(timeSec * 3.8 + (b.bobPhase || 0)) * 3.2;
+
+    ctx.save();
+    ctx.translate(b.x, b.y);
+
+    // Subtle pulsing ground threat ring
+    ctx.fillStyle = isSakura ? 'rgba(212, 108, 146, 0.05)' : 'rgba(59, 110, 168, 0.05)';
+    ctx.beginPath();
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = isSakura ? 'rgba(212, 108, 146, 0.28)' : 'rgba(59, 110, 168, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, auraR, timeSec * 0.4, timeSec * 0.4 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Filling charge wave ring toward next pulse
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.6;
+    ctx.globalAlpha = 0.55 + pulseProg * 0.35;
+    ctx.beginPath();
+    ctx.arc(0, 0, lerp(34, auraR * 0.55, pulseProg), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1.0;
+
+    // Ground contact shadow
+    drawContactShadow(ctx, 28, 11, 0.24, 18);
+
+    // Carved daylight granite pedestal & obelisk pillar
+    ctx.fillStyle = '#dcd7ca';
+    ctx.strokeStyle = '#47433c';
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-20, 8, 40, 12);
+    ctx.strokeRect(-20, 8, 40, 12);
+
+    ctx.fillStyle = (b.hitFlash || 0) > 0 ? '#fffdf5' : '#eae6db';
+    ctx.beginPath();
+    ctx.moveTo(-14, 9);
+    ctx.lineTo(-10, -34);
+    ctx.lineTo(0, -44);
+    ctx.lineTo(10, -34);
+    ctx.lineTo(14, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertical inlaid energy groove
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -32);
+    ctx.lineTo(0, 2);
+    ctx.stroke();
+
+    // Hanging sacred shimenawa rope + fluttering talisman tag
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-13, -18);
+    ctx.quadraticCurveTo(0, -13, 13, -18);
+    ctx.stroke();
+
+    // Floating spirit seal crest above pillar apex
+    ctx.save();
+    ctx.translate(0, -54 + floatY);
+    ctx.fillStyle = '#fffdf8';
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = primary;
+    ctx.font = '900 13px "Noto Serif SC", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(glyph, 0, 0.5);
+    ctx.restore();
+
+    // Crisp HP bar + 「斩破」 counterplay cue
+    const bw = 54;
+    const hpRatio = clamp((b.hp || 0) / Math.max(1, b.maxHp || 1), 0, 1);
+    drawRoundedRectPath(ctx, -bw * 0.5 - 1.5, -78, bw + 3, 8.5, 4);
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.94)';
+    ctx.fill();
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    if (hpRatio > 0) {
+      drawRoundedRectPath(ctx, -bw * 0.5, -76.5, Math.max(2, bw * hpRatio), 5.5, 2.5);
+      ctx.fillStyle = primary;
+      ctx.fill();
+    }
+
+    drawRoundedRectPath(ctx, -18, -98, 36, 16, 5);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.94)';
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.font = '800 10px "Noto Serif SC", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('斩破', 0, -90);
+
+    ctx.restore();
+  }
 }

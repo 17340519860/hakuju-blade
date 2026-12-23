@@ -21,6 +21,8 @@ import {
 import { getActiveResonances } from '../data/perks.js';
 import { getWeaponById } from '../data/weapons.js';
 
+let _beaconIdCounter = 1;
+
 function ensureCombatArrays(state) {
   if (!state) return;
   if (!Array.isArray(state.enemies)) state.enemies = [];
@@ -34,6 +36,399 @@ function ensureCombatArrays(state) {
   if (!Array.isArray(state.taijiArrays)) state.taijiArrays = [];
   if (!Array.isArray(state.shadowSlashes)) state.shadowSlashes = [];
   if (!Array.isArray(state.bossClones)) state.bossClones = [];
+  if (!Array.isArray(state.shuraBeacons)) state.shuraBeacons = [];
+}
+
+const AFFIX_ALIASES = {
+  swift: ['swift', 'haste'],
+  haste: ['swift', 'haste'],
+  armored: ['armored', 'iron'],
+  iron: ['armored', 'iron'],
+  frenzied: ['frenzied', 'frenzy'],
+  frenzy: ['frenzied', 'frenzy']
+};
+
+export function getShuraDepth(state) {
+  if (!state) return 0;
+  return Math.max(0, Number(state.shuraDepth ?? state.run?.shuraDepth ?? 0) || 0);
+}
+
+export function hasShuraEdict(state, edictId) {
+  if (!state || !edictId) return false;
+  const sources = [state.activeEdicts, state.run?.activeEdicts, state.run?.shuraEdicts];
+  for (let s = 0; s < sources.length; s++) {
+    const src = sources[s];
+    if (!src) continue;
+    if (src instanceof Set) {
+      if (src.has(edictId)) return true;
+    } else if (Array.isArray(src)) {
+      if (src.some((entry) => (typeof entry === 'string' ? entry === edictId : entry?.id === edictId))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function hasAffix(entity, affixId) {
+  if (!entity || !affixId) return false;
+  const want = AFFIX_ALIASES[affixId] || [affixId];
+  const checkOne = (val) => typeof val === 'string' && want.includes(val);
+  if (checkOne(entity.eliteAffix) || checkOne(entity.secondaryAffix)) return true;
+  if (Array.isArray(entity.affixes)) {
+    for (let i = 0; i < entity.affixes.length; i++) {
+      if (checkOne(entity.affixes[i])) return true;
+    }
+  }
+  return false;
+}
+
+function findLivingEnemyById(state, id) {
+  if (!state || !id || !Array.isArray(state.enemies)) return null;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e && !e.dead && e.id === id) return e;
+  }
+  return null;
+}
+
+export function spawnVolatileRing(state, x, y, opts = {}) {
+  ensureCombatArrays(state);
+  const pyreActive = hasShuraEdict(state, 'edict_crimson_pyre');
+  const baseR = opts.radius || 96;
+  const mult = opts.isWallSlam && pyreActive ? 2.0 : (pyreActive ? 1.32 : 1.0);
+  const dmg = Math.max(12, Math.round(opts.damage || 22));
+  const ring = {
+    x: clamp(x, ARENA.MARGIN + 36, ARENA.W - ARENA.MARGIN - 36),
+    y: clamp(y, ARENA.MARGIN + 36, ARENA.H - ARENA.MARGIN - 36),
+    radius: Math.round(baseR * mult),
+    timer: 0.9,
+    maxTimer: 0.9,
+    damage: dmg,
+    enemyDamage: opts.enemyDamage || dmg * 3,
+    kind: 'volatile_sakura',
+    color: '#d46c92',
+    friendlyFireEnemies: true,
+    triggered: false,
+    ownerId: opts.ownerId || null
+  };
+  state.hazardRings.push(ring);
+  state.vfx?.spawnShockwave?.(ring.x, ring.y, ring.radius * 0.52, '#d46c92', 3.4);
+  state.vfx?.spawnFloatingText?.(ring.x, ring.y - 26, '业火樱雷!', '#c93a5a', 1.05);
+  return ring;
+}
+
+export function triggerTetherSnap(state, caster, linkedIds = [], reason = 'break') {
+  if (!state || !Array.isArray(linkedIds) || linkedIds.length === 0) return 0;
+  const hasBloodEdict = hasShuraEdict(state, 'edict_blood_tether');
+  let snapped = 0;
+
+  for (let i = 0; i < linkedIds.length; i++) {
+    const ally = findLivingEnemyById(state, linkedIds[i]);
+    if (!ally) continue;
+    if (caster && ally.tetherProtectedBy === caster.id) {
+      ally.tetherProtectedBy = null;
+    } else if (!caster) {
+      ally.tetherProtectedBy = null;
+    }
+    ally.vulnerableTimer = Math.max(ally.vulnerableTimer || 0, hasBloodEdict ? 4.0 : 2.5);
+    applyPostureDamage(state, ally, Math.round((ally.maxPosture || 60) * 0.70), 'tether_snap');
+    if (caster) {
+      state.vfx?.spawnLightning?.(caster.x, caster.y, ally.x, ally.y, '#c49133');
+    }
+    state.vfx?.spawnShockwave?.(ally.x, ally.y, 74, '#dc4a4a', 4.0);
+    state.vfx?.spawnFloatingText?.(ally.x, ally.y - (ally.radius || 22) - 24, '断契反噬!', '#b83232', 1.2);
+    snapped += 1;
+  }
+
+  if (caster && reason === 'death') {
+    caster.tetherTargets = [];
+  }
+  if (snapped > 0) {
+    state.audio?.playGuardBreak?.();
+    addScreenShake(state, 7.5);
+    bumpCombo(state, hasBloodEdict ? 3 : 2);
+    if (hasBloodEdict) {
+      state.shuraTetherBonusTimer = 8.0;
+    }
+  }
+  return snapped;
+}
+
+export function interruptEnemyChannel(state, enemy, label = '破法反雷!') {
+  if (!state || !enemy || enemy.dead || (enemy.channelTimer || 0) <= 0) return false;
+  enemy.channelTimer = 0;
+  enemy.channelCd = Math.max(enemy.channelCd || 0, 3.8);
+  enemy.state = 'staggered';
+  enemy.stateTimer = 1.6;
+  enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, 1.4);
+  enemy.parryable = false;
+  enemy.parryWindowActive = false;
+  enemy.parryRingProgress = 0;
+
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const hijackDmg = Math.max(28, Math.round(dmgStats.baseDamage * 1.6));
+  state.audio?.playThunderStrike?.();
+  state.vfx?.spawnLightning?.(enemy.x + rand(-18, 18), enemy.y - 280, enemy.x, enemy.y, '#3b6ea8');
+  state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 165, '#3b6ea8', 5.8);
+  state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 24) - 28, label, '#3b6ea8', 1.32);
+  addScreenShake(state, 9.5);
+  addHitstop(state, 0.055);
+  bumpCombo(state, 2);
+
+  damageEnemy(state, enemy, hijackDmg, {
+    isProc: true,
+    ignoreArmor: true,
+    hitstop: 0,
+    postureFlat: Math.round((enemy.maxPosture || 60) * 0.95)
+  });
+
+  const others = getAllTargets(state);
+  let extraStrikes = 0;
+  for (let i = 0; i < others.length && extraStrikes < 2; i++) {
+    const o = others[i];
+    if (!o || o === enemy || o.dead) continue;
+    if (dist(enemy.x, enemy.y, o.x, o.y) <= 210 + (o.radius || 22)) {
+      extraStrikes += 1;
+      state.vfx?.spawnLightning?.(enemy.x, enemy.y, o.x, o.y, '#62a4dc');
+      damageEnemy(state, o, Math.round(hijackDmg * 0.72), {
+        isProc: true,
+        ignoreArmor: true,
+        hitstop: 0,
+        postureFlat: 55
+      });
+    }
+  }
+  return true;
+}
+
+function triggerVanguardBreak(state, enemy, hitAngle = 0) {
+  const burstR = 160;
+  const burstDmg = Math.max(24, Math.round((enemy.maxHp || 100) * 0.16));
+  enemy.vulnerableTimer = Math.max(enemy.vulnerableTimer || 0, 4.0);
+  enemy.stunnedTimer = Math.max(enemy.stunnedTimer || 0, 0.75);
+  state.audio?.playGuardBreak?.();
+  state.vfx?.spawnShockwave?.(enemy.x, enemy.y, burstR, '#c49133', 6.4);
+  state.vfx?.spawnHitSparks?.(enemy.x, enemy.y, hitAngle, 16, '#f5d276', true);
+  state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 24) - 28, '罡盾碎裂!', '#c49133', 1.32);
+  addScreenShake(state, 10.0, hitAngle);
+  addHitstop(state, 0.055);
+  applyPostureDamage(state, enemy, Math.round((enemy.maxPosture || 60) * 0.45), 'vanguard_break');
+
+  const others = getAllTargets(state);
+  for (let i = 0; i < others.length; i++) {
+    const o = others[i];
+    if (!o || o === enemy || o.dead) continue;
+    if (dist(enemy.x, enemy.y, o.x, o.y) <= burstR + (o.radius || 22)) {
+      o.vulnerableTimer = Math.max(o.vulnerableTimer || 0, 4.0);
+      if (!o.isBoss) {
+        o.stunnedTimer = Math.max(o.stunnedTimer || 0, 0.75);
+      }
+      damageEnemy(state, o, burstDmg, {
+        isProc: true,
+        ignoreArmor: true,
+        hitstop: 0,
+        knockback: 260,
+        angle: angleTo(enemy.x, enemy.y, o.x, o.y),
+        postureFlat: 32
+      });
+    }
+  }
+}
+
+function damageVanguardShield(state, enemy, amount, angle = 0) {
+  if (!enemy || (enemy.vanguardShield || 0) <= 0 || amount <= 0) return false;
+  enemy.vanguardShield = Math.max(0, enemy.vanguardShield - Math.round(amount));
+  if (enemy.vanguardShield <= 0) {
+    triggerVanguardBreak(state, enemy, angle);
+    return true;
+  }
+  return false;
+}
+
+export function spawnShuraBeacon(state, x, y, kind = 'thunder') {
+  ensureCombatArrays(state);
+  const depth = getShuraDepth(state);
+  const safeKind = kind === 'sakura' ? 'sakura' : 'thunder';
+  const bx = clamp(x ?? ARENA.W * 0.5, ARENA.MARGIN + 78, ARENA.W - ARENA.MARGIN - 78);
+  const by = clamp(y ?? ARENA.H * 0.42, ARENA.MARGIN + 78, ARENA.H - ARENA.MARGIN - 78);
+  const maxHp = Math.round((safeKind === 'sakura' ? 95 : 105) * (1 + Math.max(0, depth - 1) * 0.16));
+
+  const beacon = {
+    id: `beacon_${_beaconIdCounter++}`,
+    kind: safeKind,
+    name: safeKind === 'sakura' ? '绯樱血碑' : '雷鼓剑碑',
+    x: bx,
+    y: by,
+    radius: 26,
+    hp: maxHp,
+    maxHp,
+    pulseTimer: safeKind === 'sakura' ? 2.4 : 2.8,
+    pulseInterval: safeKind === 'sakura' ? 3.8 : 4.2,
+    auraRadius: safeKind === 'sakura' ? 240 : 230,
+    life: 26,
+    hitFlash: 0,
+    broken: false,
+    destroyed: false,
+    bobPhase: rand(0, Math.PI * 2)
+  };
+  state.shuraBeacons.push(beacon);
+  state.vfx?.spawnShockwave?.(bx, by, 108, safeKind === 'sakura' ? '#d46c92' : '#3b6ea8', 4.6);
+  state.vfx?.spawnFloatingText?.(bx, by - 46, `${beacon.name}!`, safeKind === 'sakura' ? '#d46c92' : '#3b6ea8', 1.24);
+  state.audio?.playThunderDrumWarning?.();
+  return beacon;
+}
+
+export function damageShuraBeacon(state, beacon, rawDmg, opts = {}) {
+  if (!state || !beacon || beacon.broken || beacon.destroyed) return { dealt: 0, destroyed: false };
+  const mult = (opts.isChargedHeavy || opts.isIai || opts.isReflected) ? 2.4 : (opts.isHeavy ? 1.55 : 1.0);
+  const dealt = Math.max(1, Math.round(rawDmg * mult));
+  beacon.hp -= dealt;
+  beacon.hitFlash = 0.14;
+  state.vfx?.spawnHitSparks?.(
+    beacon.x,
+    beacon.y,
+    opts.angle || 0,
+    opts.isHeavy || opts.isIai ? 11 : 7,
+    beacon.kind === 'sakura' ? '#d46c92' : '#3b6ea8',
+    Boolean(opts.isHeavy || opts.isIai)
+  );
+  state.vfx?.spawnFloatingText?.(beacon.x, beacon.y - 38, `${dealt}`, beacon.kind === 'sakura' ? '#c93a5a' : '#287eb8', 1.02);
+
+  if (beacon.hp > 0) {
+    return { dealt, destroyed: false };
+  }
+
+  beacon.hp = 0;
+  beacon.broken = true;
+  beacon.destroyed = true;
+  const player = state.player;
+  const dmgStats = getPlayerDamageStats(state, { isHeavy: true });
+  const radius = beacon.auraRadius || (beacon.kind === 'sakura' ? 240 : 230);
+  const targets = getAllTargets(state);
+
+  state.audio?.playGuardBreak?.();
+  addHitstop(state, 0.06);
+  bumpCombo(state, 3);
+
+  if (beacon.kind === 'thunder') {
+    state.audio?.playThunderStrike?.();
+    state.vfx?.spawnShockwave?.(beacon.x, beacon.y, radius, '#3b6ea8', 7.2);
+    state.vfx?.spawnFloatingText?.(beacon.x, beacon.y - 46, '破碑反噬!', '#3b6ea8', 1.38);
+    addScreenShake(state, 10.5);
+    const waveDmg = Math.max(36, Math.round(dmgStats.baseDamage * 2.2));
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t || t.dead) continue;
+      if (dist(beacon.x, beacon.y, t.x, t.y) <= radius + (t.radius || 22)) {
+        state.vfx?.spawnLightning?.(beacon.x, beacon.y - 18, t.x, t.y, '#3b6ea8');
+        damageEnemy(state, t, waveDmg, {
+          isProc: true,
+          ignoreArmor: true,
+          hitstop: 0,
+          postureFlat: 90,
+          knockback: 240,
+          angle: angleTo(beacon.x, beacon.y, t.x, t.y)
+        });
+      }
+    }
+    if (player) {
+      player.iaiCharges = Math.min(player.iaiMaxCharges || 2, (player.iaiCharges || 0) + 1);
+      if (player.iaiCharges >= (player.iaiMaxCharges || 2)) player.iaiCooldownTimer = 0;
+    }
+  } else {
+    state.vfx?.spawnShockwave?.(beacon.x, beacon.y, radius, '#d46c92', 7.0);
+    state.vfx?.spawnFloatingText?.(beacon.x, beacon.y - 46, '破碑净樱!', '#c94c7a', 1.38);
+    addScreenShake(state, 9.0);
+    const waveDmg = Math.max(24, Math.round(dmgStats.baseDamage * 1.45));
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (!t || t.dead) continue;
+      if (dist(beacon.x, beacon.y, t.x, t.y) <= radius + (t.radius || 22)) {
+        t.vulnerableTimer = Math.max(t.vulnerableTimer || 0, 4.0);
+        t.crimsonMarks = (t.crimsonMarks || 0) + 2;
+        t.wasRecentlyMarked = true;
+        damageEnemy(state, t, waveDmg, {
+          isProc: true,
+          ignoreArmor: true,
+          hitstop: 0,
+          postureFlat: 35
+        });
+      }
+    }
+    if (player) {
+      healPlayer(state, 8, false);
+      state.vfx?.spawnFloatingText?.(player.x, player.y - 42, '净樱 +8', '#2c7a62', 1.1);
+    }
+  }
+
+  return { dealt, destroyed: true };
+}
+
+export function updateShuraBeacons(state, dt, timeSec = 0) {
+  if (!state || !Array.isArray(state.shuraBeacons) || state.shuraBeacons.length === 0) return;
+  const player = state.player;
+  const targets = getAllTargets(state);
+
+  for (let i = state.shuraBeacons.length - 1; i >= 0; i--) {
+    const b = state.shuraBeacons[i];
+    if (!b || b.broken || b.destroyed) {
+      state.shuraBeacons.splice(i, 1);
+      continue;
+    }
+    if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+    b.life = (b.life ?? 24) - dt;
+    if (b.life <= 0) {
+      state.shuraBeacons.splice(i, 1);
+      continue;
+    }
+
+    b.pulseTimer -= dt;
+    if (b.pulseTimer <= 0) {
+      b.pulseTimer = b.pulseInterval || 4.0;
+      const r = b.auraRadius || 230;
+      if (b.kind === 'thunder') {
+        state.vfx?.spawnShockwave?.(b.x, b.y, r * 0.72, '#3b6ea8', 3.6);
+        for (let t = 0; t < targets.length; t++) {
+          const en = targets[t];
+          if (!en || en.dead || en.isDummy) continue;
+          if (dist(b.x, b.y, en.x, en.y) <= r) {
+            en.posture = Math.max(0, (en.posture || 0) - (en.maxPosture || 60) * 0.18);
+          }
+        }
+        if (player && !player.dead) {
+          ensureCombatArrays(state);
+          state.hazardRings.push({
+            x: clamp(player.x + (player.vx || 0) * 0.2, ARENA.MARGIN + 46, ARENA.W - ARENA.MARGIN - 46),
+            y: clamp(player.y + (player.vy || 0) * 0.2, ARENA.MARGIN + 46, ARENA.H - ARENA.MARGIN - 46),
+            radius: 74,
+            timer: 1.0,
+            maxTimer: 1.0,
+            damage: 18 + Math.round(getShuraDepth(state) * 3),
+            kind: 'thunder',
+            color: '#3b6ea8',
+            triggered: false,
+            ownerId: b.id
+          });
+          state.audio?.playThunderDrumWarning?.();
+        }
+      } else {
+        state.vfx?.spawnShockwave?.(b.x, b.y, r * 0.72, '#d46c92', 3.6);
+        for (let t = 0; t < targets.length; t++) {
+          const en = targets[t];
+          if (!en || en.dead || en.isDummy) continue;
+          if (dist(b.x, b.y, en.x, en.y) <= r) {
+            en.beaconHasteTimer = Math.max(en.beaconHasteTimer || 0, 2.6);
+            if (!en.isBoss && en.hp < en.maxHp) {
+              en.hp = Math.min(en.maxHp, en.hp + Math.round(en.maxHp * 0.04));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  void timeSec;
 }
 
 function getRunRef(state) {
@@ -525,7 +920,12 @@ export function applyPostureDamage(state, target, amount, source = 'slash') {
   if (!target || target.dead || target.isDummy || !target.maxPosture || amount <= 0) return false;
   if ((target.postureBrokenTimer || 0) > 0) return false;
 
-  target.posture = clamp((target.posture || 0) + amount, 0, target.maxPosture);
+  let finalAmount = amount;
+  if (hasAffix(target, 'frenzied') && target.enraged) {
+    finalAmount *= 1.85;
+  }
+
+  target.posture = clamp((target.posture || 0) + finalAmount, 0, target.maxPosture);
   target.postureRegenDelay = 3.2;
 
   if (target.posture >= target.maxPosture) {
@@ -607,10 +1007,35 @@ export function triggerWallSlam(state, enemy, impactSpeed, normalAngle) {
 
   damageEnemy(state, enemy, dmg, {
     isProc: true,
+    isWallSlam: true,
     ignoreArmor: true,
     hitstop: 0.035,
     postureFlat: wallLv > 0 ? 28 : 12
   });
+
+  // Volatile affix drops an enemy-damaging sakura ring on wall slam (with cooldown)
+  if (!enemy.dead && hasAffix(enemy, 'volatile') && (enemy._volatileSlamCd || 0) <= 0) {
+    enemy._volatileSlamCd = 1.6;
+    spawnVolatileRing(state, enemy.x, enemy.y, {
+      damage: Math.round((enemy.damage || 18) * 1.15),
+      isWallSlam: true,
+      ownerId: enemy.id
+    });
+  }
+
+  // Crimson Pyre edict: wall-slamming foes into an active volatile ring doubles its radius
+  if (hasShuraEdict(state, 'edict_crimson_pyre') && Array.isArray(state.hazardRings)) {
+    for (let i = 0; i < state.hazardRings.length; i++) {
+      const hz = state.hazardRings[i];
+      if (!hz || hz.triggered || hz.kind !== 'volatile_sakura' || hz._doubledRadius) continue;
+      if (dist(enemy.x, enemy.y, hz.x, hz.y) <= hz.radius + (enemy.radius || 22) + 28) {
+        hz.radius = Math.round(hz.radius * 2);
+        hz._doubledRadius = true;
+        state.vfx?.spawnShockwave?.(hz.x, hz.y, hz.radius * 0.68, '#d46c92', 4.6);
+        state.vfx?.spawnFloatingText?.(hz.x, hz.y - 32, '业火倍增!', '#c93a5a', 1.24);
+      }
+    }
+  }
 }
 
 export function explodeSakeJar(state, prop) {
@@ -692,6 +1117,44 @@ export function explodeBomber(state, enemy) {
         hitstop: 0
       });
     }
+  }
+
+  // Shura evolution: bomber scatters 2 arcing deflectable fire-bombs!
+  const effDepth = Math.max(getShuraDepth(state), enemy.shuraDepth || 0);
+  const pyreActive = hasShuraEdict(state, 'edict_crimson_pyre');
+  if (effDepth >= 1 || pyreActive) {
+    ensureCombatArrays(state);
+    const baseA = player ? angleTo(enemy.x, enemy.y, player.x, player.y) : rand(0, Math.PI * 2);
+    for (let k = 0; k < 2; k++) {
+      const a = baseA + (k === 0 ? -0.68 : 0.68) + rand(-0.18, 0.18);
+      const spd = rand(185, 250);
+      state.projectiles.push({
+        x: enemy.x + Math.cos(a) * 18,
+        y: enemy.y + Math.sin(a) * 18,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        angle: a,
+        radius: 14,
+        kind: 'bomb',
+        type: 'bomb',
+        color: '#dc4a4a',
+        damage: Math.max(16, Math.round((enemy.damage || 18) * 1.05)),
+        fromPlayer: false,
+        reflected: false,
+        homing: false,
+        blastRadius: 78,
+        life: 1.55,
+        dead: false,
+        z: 16,
+        vz: 235
+      });
+    }
+  }
+  if (pyreActive && enemy.kickedByPlayer) {
+    spawnVolatileRing(state, enemy.x, enemy.y, {
+      damage: Math.round((enemy.damage || 18) * 1.25),
+      ownerId: enemy.id
+    });
   }
 }
 
@@ -838,12 +1301,69 @@ export function triggerParrySuccess(state, attacker) {
     }
   }
 
+  // Vanguard super-armor shield takes heavy shatter damage on parry
+  if ((attacker.vanguardShield || 0) > 0) {
+    const parryShieldDmg = Math.max(45, Math.round((attacker.maxVanguardShield || 80) * 0.65));
+    damageVanguardShield(state, attacker, parryShieldDmg, angle);
+  }
+
   // Push attacker slightly back unless in multi-beat parry chain
   if ((attacker.parryChainRemaining || 0) > 0 && attacker.isBoss) {
+    attacker._hadParryChain = true;
     attacker.parryChainRemaining -= 1;
     attacker.state = 'parry_chain_next';
     attacker.stateTimer = 0.24;
     attacker.parryRingProgress = 0;
+    postureDmg = Math.round((attacker.maxPosture || 180) * 0.28);
+  } else if ((attacker.parryChainRemaining || 0) > 0 && !attacker.isBoss) {
+    attacker._hadParryChain = true;
+    attacker.parryChainRemaining -= 1;
+    attacker.state = 'parry_chain_next';
+    attacker.stateTimer = 0.24;
+    attacker.parryRingProgress = 0;
+    postureDmg = Math.round((attacker.maxPosture || 60) * 0.35);
+    state.vfx?.spawnFloatingText?.(attacker.x, attacker.y - 54, `连拍 余${attacker.parryChainRemaining + 1}!`, '#dc4a4a', 1.15);
+  } else if (!attacker.isBoss && attacker._hadParryChain) {
+    attacker._hadParryChain = false;
+    // Completing full duelist parry chain bursts 170px posture-shattering wave + +1 Iai charge!
+    const blastR = 170;
+    state.audio?.playGuardBreak?.();
+    state.vfx?.spawnShockwave?.(attacker.x, attacker.y, blastR, '#c49133', 6.8);
+    state.vfx?.spawnFloatingText?.(attacker.x, attacker.y - 62, '连弹破阵!', '#c49133', 1.42);
+    addScreenShake(state, 11.5);
+    postureDmg = attacker.maxPosture || 60;
+    player.iaiCharges = Math.min(player.iaiMaxCharges || 2, (player.iaiCharges || 0) + 1);
+    if (player.iaiCharges >= (player.iaiMaxCharges || 2)) player.iaiCooldownTimer = 0;
+
+    const others = getAllTargets(state);
+    for (let i = 0; i < others.length; i++) {
+      const o = others[i];
+      if (!o || o === attacker || o.dead) continue;
+      if (dist(attacker.x, attacker.y, o.x, o.y) <= blastR + (o.radius || 22)) {
+        applyPostureDamage(state, o, o.maxPosture || 60, 'duelist_chain');
+        damageEnemy(state, o, Math.max(16, Math.round((o.maxHp || 80) * 0.14)), {
+          isProc: true,
+          ignoreArmor: true,
+          hitstop: 0,
+          knockback: 220,
+          angle: angleTo(attacker.x, attacker.y, o.x, o.y)
+        });
+      }
+    }
+    attacker.vx = Math.cos(angle) * 280;
+    attacker.vy = Math.sin(angle) * 280;
+    attacker.stunnedTimer = Math.max(attacker.stunnedTimer || 0, 1.15);
+    attacker.state = 'recover';
+    attacker.stateTimer = 0.9;
+  } else if (attacker.isBoss && attacker.bossId === 'kyogetsu' && attacker._hadParryChain && (attacker.shuraDepth || 0) >= 1) {
+    attacker._hadParryChain = false;
+    attacker.shuraBreakVulnTimer = 3.2;
+    attacker.vulnerableTimer = Math.max(attacker.vulnerableTimer || 0, 3.2);
+    attacker.stunnedTimer = Math.max(attacker.stunnedTimer || 0, 3.2);
+    postureDmg = attacker.maxPosture || 240;
+    state.vfx?.spawnShockwave?.(attacker.x, attacker.y, 240, '#c49133', 7.4);
+    state.vfx?.spawnFloatingText?.(attacker.x, attacker.y - 74, '天镜崩裂!', '#c49133', 1.48);
+    addScreenShake(state, 13.5);
   } else if (attacker.bossId === 'suiyu' && Array.isArray(state.bossClones) && state.bossClones.length > 0) {
     // Parrying Suiyu shatters all shadow parasols & breaks posture!
     for (let i = 0; i < state.bossClones.length; i++) {
@@ -855,8 +1375,39 @@ export function triggerParrySuccess(state, attacker) {
     }
     state.bossClones = [];
     postureDmg = attacker.maxPosture || 120;
-    state.vfx?.spawnFloatingText?.(attacker.x, attacker.y - 68, '识破幻影!', '#2f7a56', 1.28);
+    if ((attacker.shuraDepth || 0) >= 1 && Array.isArray(state.projectiles)) {
+      let converted = 0;
+      for (let i = 0; i < state.projectiles.length; i++) {
+        const p = state.projectiles[i];
+        if (!p || p.dead || p.fromPlayer) continue;
+        p.fromPlayer = true;
+        p.reflected = true;
+        p.homing = true;
+        p.kind = 'petal';
+        p.type = 'petal';
+        p.color = '#d46c92';
+        const spd = Math.max(420, Math.hypot(p.vx || 0, p.vy || 0) * 1.35);
+        const ta = angleTo(p.x, p.y, attacker.x, attacker.y);
+        p.vx = Math.cos(ta) * spd;
+        p.vy = Math.sin(ta) * spd;
+        p.angle = ta;
+        p.damage = Math.max(22, Math.round((p.damage || 18) * 1.75));
+        p.life = Math.max(p.life || 1.5, 2.8);
+        p.hitIds = new Set();
+        converted += 1;
+      }
+      state.vfx?.spawnFloatingText?.(
+        attacker.x,
+        attacker.y - 72,
+        converted > 0 ? `万伞倒戈 x${converted}!` : '识破幻影!',
+        '#2c7a62',
+        1.36
+      );
+    } else {
+      state.vfx?.spawnFloatingText?.(attacker.x, attacker.y - 68, '识破幻影!', '#2f7a56', 1.28);
+    }
   } else {
+    attacker._hadParryChain = false;
     attacker.vx = Math.cos(angle) * (attacker.isBoss ? 180 : 280);
     attacker.vy = Math.sin(angle) * (attacker.isBoss ? 180 : 280);
     attacker.stunnedTimer = Math.max(attacker.stunnedTimer || 0, attacker.isBoss ? 0.65 : 0.95);
@@ -947,6 +1498,9 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
 
   let dmg = rawDmg;
   let crit = Boolean(opts.forceCrit);
+  let mirrorShatteredNow = false;
+  let mirrorCrackedNow = false;
+  let vanguardBrokenNow = false;
   const crimsonRes2 = getResonanceTier(state, 'crimson') >= 2;
   const rockLv = getPerkLevel(state, 'rock_breaker');
   const execLv = getPerkLevel(state, 'execute_rift');
@@ -960,9 +1514,12 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
       if (crit) dmg *= dmgStats.critMult;
     }
 
-    // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 2.0x on heavy!)
+    // Posture-broken enemies take massive crit vulnerability (1.65x; Heavy Res3 or Kyogetsu Shura break 2.0x!)
     const heavyRes3 = getResonanceTier(state, 'heavy') >= 3;
-    if ((enemy.postureBrokenTimer || 0) > 0) {
+    if ((enemy.shuraBreakVulnTimer || 0) > 0) {
+      dmg *= 2.0;
+      crit = true;
+    } else if ((enemy.postureBrokenTimer || 0) > 0) {
       dmg *= (opts.isHeavy && heavyRes3) ? 2.0 : 1.65;
       crit = true;
     }
@@ -972,8 +1529,8 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
       dmg *= 1.22;
     }
 
-    // Crimson Mark vulnerability (Lv.3)
-    if ((enemy.vulnerableTimer || 0) > 0) {
+    // Crimson Mark / Tether-snap / Vanguard-break vulnerability
+    if ((enemy.vulnerableTimer || 0) > 0 && (enemy.shuraBreakVulnTimer || 0) <= 0) {
       dmg *= 1.20;
     }
 
@@ -983,13 +1540,58 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
     }
 
     // Rock Breaker Lv.3 bonus against armored / shielded / samurai
-    if (rockLv >= 3 && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron' || enemy.type === 'samurai')) {
+    if (rockLv >= 3 && (hasAffix(enemy, 'armored') || hasAffix(enemy, 'vanguard') || enemy.type === 'samurai')) {
       dmg *= 1.28;
     }
 
     // Armored elite affix damage reduction (unless ignored)
-    if (!opts.ignoreArmor && (enemy.eliteAffix === 'armored' || enemy.eliteAffix === 'iron') && !opts.isHeavy) {
+    if (!opts.ignoreArmor && hasAffix(enemy, 'armored') && !opts.isHeavy) {
       dmg *= 0.78;
+    }
+
+    // Tether link damage reduction (35% while tether caster is still alive)
+    if (!opts.ignoreArmor && !opts.isExecution && enemy.tetherProtectedBy) {
+      const caster = findLivingEnemyById(state, enemy.tetherProtectedBy);
+      if (caster && !caster.dead) {
+        dmg *= 0.65;
+      } else {
+        enemy.tetherProtectedBy = null;
+      }
+    }
+
+    // Mirror affix shield interaction
+    if ((enemy.mirrorShields || 0) > 0) {
+      if (opts.isReflected || opts.shatterShields) {
+        enemy.mirrorShields = 0;
+        mirrorShatteredNow = true;
+        dmg *= 1.60;
+        crit = true;
+      } else if (!opts.isExecution) {
+        if (opts.isHeavy || opts.isChargedHeavy || opts.isIai || opts.isDelayedCut) {
+          enemy.mirrorShields = Math.max(0, enemy.mirrorShields - 1);
+          mirrorCrackedNow = true;
+          dmg *= enemy.mirrorShields > 0 ? 0.85 : 1.0;
+        } else {
+          dmg *= 0.55;
+        }
+      }
+    }
+
+    // Vanguard golden super-armor shield (absorbs 65% light damage; heavy/Iai/wall-slam shred 3x shield)
+    if ((enemy.vanguardShield || 0) > 0 && !opts.isExecution) {
+      const isStrongBreak = Boolean(opts.isChargedHeavy || opts.isIai || opts.isDelayedCut || opts.isWallSlam || opts.shatterShields);
+      const shieldDmg = opts.shatterShields
+        ? enemy.vanguardShield
+        : Math.round(rawDmg * (isStrongBreak ? 3.0 : (opts.isHeavy ? 1.8 : 0.65)));
+      if (enemy.vanguardShield - shieldDmg <= 0) {
+        enemy.vanguardShield = 0;
+        vanguardBrokenNow = true;
+      } else {
+        enemy.vanguardShield -= shieldDmg;
+        if (!isStrongBreak && !opts.isHeavy) {
+          dmg *= 0.35;
+        }
+      }
     }
 
     // Frontal samurai shield reduction (computed in slash or passed via opts)
@@ -1027,6 +1629,42 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
   enemy.hitFlash = 0.13;
   enemy.sx = opts.isHeavy ? 1.24 : 1.15;
   enemy.sy = opts.isHeavy ? 0.80 : 0.88;
+
+  // Interactive affix feedback triggered by this hit
+  if (mirrorShatteredNow) {
+    state.audio?.playGuardBreak?.();
+    state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 128, '#2c7a62', 6.0);
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 34, '镜碎破势!', '#2c7a62', 1.34);
+    applyPostureDamage(state, enemy, Math.round((enemy.maxPosture || 60) * 1.2), 'mirror_shatter');
+  } else if (mirrorCrackedNow) {
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 28, enemy.mirrorShields > 0 ? '镜裂!' : '镜碎!', '#2c7a62', 1.15);
+    state.vfx?.spawnHitSparks?.(enemy.x, enemy.y, hitAngle, 8, '#a8e4cf', true);
+  }
+  if (vanguardBrokenNow) {
+    triggerVanguardBreak(state, enemy, hitAngle);
+  }
+
+  // Interruptible Thunderbound / Shura Monk channel
+  if (
+    enemy.hp > 0 &&
+    (enemy.channelTimer || 0) > 0 &&
+    (opts.isHeavy || opts.isChargedHeavy || opts.isIai || opts.isDelayedCut || opts.isReflected)
+  ) {
+    interruptEnemyChannel(state, enemy, '破法反雷!');
+  }
+
+  // Frenzied threshold check (<55% HP triggers crimson aura)
+  if (!enemy.isBoss && enemy.hp > 0 && !enemy.enraged && hasAffix(enemy, 'frenzied') && enemy.hp <= enemy.maxHp * 0.55) {
+    enemy.enraged = true;
+    state.vfx?.spawnShockwave?.(enemy.x, enemy.y, 92, '#dc4a4a', 4.6);
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 30, '修罗狂化!', '#c83e3b', 1.24);
+  }
+
+  // Ninja decoy pops on 1 hit for extra combo
+  if (enemy.isDecoy && enemy.hp <= 0) {
+    bumpCombo(state, 1);
+    state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - 30, '识破分身 +2', '#3b6ea8', 1.08);
+  }
 
   // Kick fuse-lit bomber away into crowd instead of blowing up in player's face
   let kickedThisHit = false;
@@ -1080,15 +1718,59 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
     : (crit && !opts.isProc ? `会心 ${dealt}` : `${dealt}`);
   state.vfx?.spawnFloatingText?.(enemy.x, enemy.y - (enemy.radius || 22) - 18, numLabel, numColor, crit ? 1.24 : 1.0);
 
-  // Knockback impulse (with Wall Slam scaling)
+  // Knockback impulse (with Wall Slam scaling; active vanguard shield resists light knockback)
   if (!kickedThisHit && (opts.knockback || 0) > 0 && !enemy.isBoss) {
-    const wallLv = getPerkLevel(state, 'wall_slam');
-    const windLv = getPerkLevel(state, 'wind_pressure');
-    let kb = opts.knockback;
-    if (opts.isHeavy && wallLv > 0) kb *= wallLv >= 2 ? 1.55 : 1.35;
-    if (opts.isHeavy && windLv >= 3) kb *= 2.0;
-    enemy.vx = (enemy.vx || 0) + Math.cos(hitAngle) * kb;
-    enemy.vy = (enemy.vy || 0) + Math.sin(hitAngle) * kb;
+    const hasLightArmor = (enemy.vanguardShield || 0) > 0 && !opts.isHeavy && !opts.isChargedHeavy && !opts.isIai;
+    if (!hasLightArmor) {
+      const wallLv = getPerkLevel(state, 'wall_slam');
+      const windLv = getPerkLevel(state, 'wind_pressure');
+      let kb = opts.knockback;
+      if (opts.isHeavy && wallLv > 0) kb *= wallLv >= 2 ? 1.55 : 1.35;
+      if (opts.isHeavy && windLv >= 3) kb *= 2.0;
+      enemy.vx = (enemy.vx || 0) + Math.cos(hitAngle) * kb;
+      enemy.vy = (enemy.vy || 0) + Math.sin(hitAngle) * kb;
+    }
+  }
+
+  // Phantom affix: every 3 direct hits (3.2s CD), blink behind/beside player into parryable ambush
+  if (
+    !enemy.dead &&
+    enemy.hp > 0 &&
+    !enemy.isBoss &&
+    hasAffix(enemy, 'phantom') &&
+    (enemy.postureBrokenTimer || 0) <= 0 &&
+    (enemy.phantomCd || 0) <= 0 &&
+    enemy.state !== 'phantom_ambush_windup' &&
+    (!opts.isProc || opts.isIai || opts.isDelayedCut) &&
+    player
+  ) {
+    enemy.phantomHitCount = (enemy.phantomHitCount || 0) + 1;
+    if (enemy.phantomHitCount >= 3) {
+      enemy.phantomHitCount = 0;
+      enemy.phantomCd = 3.2;
+      const oldX = enemy.x;
+      const oldY = enemy.y;
+      const backA = (player.aimAngle ?? ((player.facing || 1) >= 0 ? 0 : Math.PI)) + Math.PI + rand(-0.45, 0.45);
+      const pad = ARENA.MARGIN + 38;
+      const bx = clamp(player.x + Math.cos(backA) * 98, pad, ARENA.W - pad);
+      const by = clamp(player.y + Math.sin(backA) * 98, pad, ARENA.H - pad);
+      enemy.phantomTrail = { x1: oldX, y1: oldY, x2: bx, y2: by, timer: 0.48, maxTimer: 0.48 };
+      enemy.x = bx;
+      enemy.y = by;
+      enemy.vx = 0;
+      enemy.vy = 0;
+      enemy.aimAngle = angleTo(bx, by, player.x, player.y);
+      enemy.facing = Math.cos(enemy.aimAngle) >= 0 ? 1 : -1;
+      enemy.state = 'phantom_ambush_windup';
+      enemy.stateTimer = 0.56;
+      enemy._currentWindupDur = 0.56;
+      enemy.parryable = true;
+      enemy.parryWindowActive = false;
+      enemy.parryRingProgress = 0.05;
+      state.audio?.playWhoosh?.(1);
+      state.vfx?.spawnAfterimage?.(oldX, oldY, enemy.facing, '#3b6ea8', 0);
+      state.vfx?.spawnFloatingText?.(bx, by - 42, '残影突袭!', '#3b6ea8', 1.2);
+    }
   }
 
   // Hitstop contrast (0ms on whiff; callers only call damageEnemy on actual hit!)
@@ -1174,6 +1856,25 @@ export function damageEnemy(state, enemy, rawDmg, opts = {}) {
 
     if (enemy.type === 'bomber' && !enemy.bomberExploded) {
       explodeBomber(state, enemy);
+    }
+
+    // Tether caster death snaps all linked bonds and backfires on allies
+    if (hasAffix(enemy, 'tether') && Array.isArray(enemy.tetherTargets) && enemy.tetherTargets.length > 0) {
+      triggerTetherSnap(state, enemy, enemy.tetherTargets.slice(), 'death');
+    }
+
+    // Volatile death ring (or Crimson Pyre edict on fallen elites)
+    if (!enemy._volatileDeathDropped && (hasAffix(enemy, 'volatile') || (hasShuraEdict(state, 'edict_crimson_pyre') && enemy.eliteAffix))) {
+      enemy._volatileDeathDropped = true;
+      spawnVolatileRing(state, enemy.x, enemy.y, {
+        damage: Math.round((enemy.damage || 20) * 1.25),
+        ownerId: enemy.id
+      });
+    }
+
+    // Relentless Tide edict: rapid kills grant +12% movement speed burst
+    if (hasShuraEdict(state, 'edict_relentless_tide') && player && !enemy.isDecoy) {
+      player.tideSpeedTimer = 2.2;
     }
 
     // Dew Blade heal on kill
@@ -1406,6 +2107,7 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
       !t.isBoss &&
       !t.dead &&
       t.state !== 'kicked' &&
+      (t.vanguardShield || 0) <= 0 &&
       (t.postureBrokenTimer || 0) <= 0
     ) {
       t.parryable = false;
@@ -1419,6 +2121,22 @@ function executeSlashAreaHit(state, ox, oy, aimAngle, radius, halfSpan, rawDmg, 
     }
     multiHitIndex += 1;
     hitTargets.push({ target: t, res });
+  }
+
+  // Interactive Shura Beacons hit check
+  if (Array.isArray(state.shuraBeacons)) {
+    for (let i = state.shuraBeacons.length - 1; i >= 0; i--) {
+      const b = state.shuraBeacons[i];
+      if (!b || b.broken || b.destroyed) continue;
+      if (sectorHitTest(ox, oy, aimAngle, halfSpan, radius, b.x, b.y, b.radius || 26)) {
+        damageShuraBeacon(state, b, rawDmg, {
+          isHeavy,
+          isChargedHeavy: Boolean(opts.isChargedHeavy),
+          isIai: Boolean(opts.isIai),
+          angle: slashDiagAngle
+        });
+      }
+    }
   }
 
   // Props hit check
@@ -1559,13 +2277,23 @@ export function performPlayerSlash(state, isHeavyOverride = false, slashOpts = {
     if (!p || p.dead || p.fromPlayer) continue;
     const pr = p.radius || 12;
     if (sectorHitTest(player.x, player.y, aimAngle, halfSpan + 0.22, radius + 16, p.x, p.y, pr)) {
-      const reflectable = p.kind === 'talisman' || p.kind === 'feather' || p.kind === 'mirror_shard' || p.kind === 'bomb' || p.kind === 'petal';
+      const reflectable = (
+        p.kind === 'talisman' ||
+        p.kind === 'feather' ||
+        p.kind === 'mirror_shard' ||
+        p.kind === 'bomb' ||
+        p.kind === 'petal' ||
+        p.kind === 'crimson_orb' ||
+        p.kind === 'wind_crescent'
+      );
       deflected += 1;
       if (reflectable) {
         p.fromPlayer = true;
         p.reflected = true;
-        p.life = Math.max(p.life || 1.5, 2.2);
-        const speed = Math.max(360, Math.hypot(p.vx || 0, p.vy || 0) * 1.55);
+        p.life = Math.max(p.life || 1.5, 2.4);
+        const edictMirror = hasShuraEdict(state, 'edict_mirror_court');
+        let speed = Math.max(360, Math.hypot(p.vx || 0, p.vy || 0) * 1.55);
+        if (edictMirror) speed *= 1.35;
         // Aim back at nearest enemy/boss if possible
         let targetAngle = aimAngle;
         const allT = getAllTargets(state);
@@ -1582,14 +2310,21 @@ export function performPlayerSlash(state, isHeavyOverride = false, slashOpts = {
         p.vx = Math.cos(targetAngle) * speed;
         p.vy = Math.sin(targetAngle) * speed;
         p.angle = targetAngle;
+        if (p.kind === 'bomb') {
+          p.vz = 180;
+          p.blastRadius = Math.max(p.blastRadius || 0, 88);
+        } else if (p.kind === 'crimson_orb') {
+          p.blastRadius = Math.max(p.blastRadius || 0, 85);
+        }
 
         const reflectMult = mirrorLv > 0 ? [1, 1.8, 2.4, 3.2][mirrorLv] : 1.5;
         p.damage = Math.max(20, Math.round((p.damage || 16) * reflectMult));
-        p.homing = mirrorLv > 0;
+        p.homing = mirrorLv > 0 || p.kind === 'crimson_orb' || p.fromMirrorCaster;
         p.mirrorLv = mirrorLv;
+        p.shatterShields = Boolean(edictMirror || p.fromMirrorCaster);
         p.pierce = mirrorLv >= 3 ? 3 : 0;
         p.hitIds = new Set();
-        p.blastRadius = mirrorLv >= 2 ? 78 : 0;
+        p.blastRadius = Math.max(p.blastRadius || 0, mirrorLv >= 2 ? 78 : 0);
 
         state.audio?.playDeflectTalisman?.();
         state.vfx?.spawnHitSparks?.(p.x, p.y, targetAngle, 10, '#62c4f5', false);
@@ -1812,6 +2547,15 @@ export function sweepIaiSegmentCut(state, x1, y1, x2, y2, aimAngle = 0, isFullIn
     const seg = pointToSegmentDist(prop.x, prop.y, x1, y1, x2, y2);
     if (seg.dist <= pad + (prop.radius || 22)) {
       damageProp(state, prop, 999, { isHeavy: true, isIai: true, angle: aimAngle });
+    }
+  }
+
+  for (let i = state.shuraBeacons.length - 1; i >= 0; i--) {
+    const b = state.shuraBeacons[i];
+    if (!b || b.broken || b.destroyed) continue;
+    const seg = pointToSegmentDist(b.x, b.y, x1, y1, x2, y2);
+    if (seg.dist <= pad + (b.radius || 26)) {
+      damageShuraBeacon(state, b, 999, { isHeavy: true, isIai: true, angle: aimAngle });
     }
   }
 
@@ -2427,11 +3171,14 @@ export function initRoomCombatBuffs(state) {
   state.taijiArrays = [];
   state.shadowSlashes = [];
   state.bossClones = [];
+  state.shuraBeacons = [];
   state.projectiles = [];
   state.swallowStacks = 0;
   state.swallowTimer = 0;
   state.attackCounter = 0;
   state.goldenFanTimer = 0;
+  state.shuraTetherBonusTimer = 0;
+  player.tideSpeedTimer = 0;
 
   const wbLv = getPerkLevel(state, 'wind_barrier');
   state.windBarrierCharges = wbLv > 0 ? 1 : 0;
@@ -2741,7 +3488,26 @@ export function updateCombatExtras(state, dt, timeSec) {
     }
   }
 
-  // Ground hazard rings (monk thunder drum & Suiyu bamboo lance rings)
+  // Shura Tether bonus & Relentless Tide kill speed burst
+  if ((state.shuraTetherBonusTimer || 0) > 0) {
+    state.shuraTetherBonusTimer = Math.max(0, state.shuraTetherBonusTimer - dt);
+  }
+  if ((player.tideSpeedTimer || 0) > 0) {
+    player.tideSpeedTimer = Math.max(0, player.tideSpeedTimer - dt);
+    const mx = player.moveInputX || 0;
+    const my = player.moveInputY || 0;
+    const mLen = Math.hypot(mx, my);
+    if (mLen > 0.1 && !player.dead && (player.iaiTravelTimer || 0) <= 0) {
+      const pad = ARENA.MARGIN + 22;
+      player.x = clamp(player.x + (mx / mLen) * 38 * dt, pad, ARENA.W - pad);
+      player.y = clamp(player.y + (my / mLen) * 38 * dt, pad, ARENA.H - pad);
+    }
+  }
+
+  // Interactive Shura Beacons
+  updateShuraBeacons(state, dt, timeSec);
+
+  // Ground hazard rings (monk thunder drum, Suiyu bamboo lance rings, volatile sakura rings)
   for (let i = state.hazardRings.length - 1; i >= 0; i--) {
     const hz = state.hazardRings[i];
     hz.timer -= dt;
@@ -2750,16 +3516,36 @@ export function updateCombatExtras(state, dt, timeSec) {
       state.hazardRings.splice(i, 1);
 
       state.audio?.playThunderStrike?.();
-      state.vfx?.spawnShockwave?.(hz.x, hz.y, hz.radius, hz.color || '#d9534f', 5.4);
+      state.vfx?.spawnShockwave?.(hz.x, hz.y, hz.radius, hz.color || '#d9534f', hz.friendlyFireEnemies ? 6.8 : 5.4);
       if (hz.kind === 'thunder') {
         state.vfx?.spawnLightning?.(hz.x + rand(-18, 18), hz.y - 260, hz.x, hz.y, hz.color || '#3b6ea8');
       } else {
-        state.vfx?.spawnHitSparks?.(hz.x, hz.y, -Math.PI * 0.5, 14, hz.color || '#67b279', true);
+        state.vfx?.spawnHitSparks?.(hz.x, hz.y, -Math.PI * 0.5, hz.friendlyFireEnemies ? 20 : 14, hz.color || '#67b279', true);
       }
-      addScreenShake(state, 5.0);
+      addScreenShake(state, hz.friendlyFireEnemies ? 9.5 : 5.0);
 
       if (dist(player.x, player.y, hz.x, hz.y) <= hz.radius + 12) {
         damagePlayer(state, hz.damage || 18, hz.x, hz.y);
+      }
+
+      if (hz.friendlyFireEnemies) {
+        const eDmg = hz.enemyDamage || Math.round((hz.damage || 22) * 3);
+        const targets = getAllTargets(state);
+        for (let t = 0; t < targets.length; t++) {
+          const en = targets[t];
+          if (!en || en.dead || en.id === hz.ownerId) continue;
+          if (dist(en.x, en.y, hz.x, hz.y) <= hz.radius + (en.radius || 22)) {
+            state.vfx?.spawnFloatingText?.(en.x, en.y - (en.radius || 22) - 26, '业火反噬!', '#c93a5a', 1.24);
+            damageEnemy(state, en, eDmg, {
+              isProc: true,
+              ignoreArmor: true,
+              hitstop: 0,
+              postureFlat: Math.round((en.maxPosture || 60) * 1.25),
+              knockback: 280,
+              angle: angleTo(hz.x, hz.y, en.x, en.y)
+            });
+          }
+        }
       }
     }
   }

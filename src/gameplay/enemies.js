@@ -16,14 +16,23 @@ import {
 import {
   getAllTargets,
   getPerkLevel,
+  getShuraDepth,
+  hasShuraEdict,
+  hasAffix as _hasAffix,
   damageEnemy,
   damagePlayer,
   damageProp,
+  damageShuraBeacon,
+  triggerTetherSnap,
   explodeBomber,
   triggerWallSlam,
   applyPostureDamage,
   triggerParrySuccess
 } from './combat.js';
+
+export function hasAffix(entity, affixId) {
+  return _hasAffix(entity, affixId);
+}
 
 let _enemyIdCounter = 1;
 
@@ -159,11 +168,22 @@ const ENEMY_BASE_STATS = {
   dummy:    { hp: 9999, posture: 0,  speed: 0,   damage: 0,  radius: 26, atkCd: 99 }
 };
 
-export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
+export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {}) {
   const safeType = ENEMY_BASE_STATS[type] ? type : 'ronin';
   const base = ENEMY_BASE_STATS[safeType];
   const meta = ENEMY_CATALOG[safeType];
   const scale = Math.max(0.5, actScale || 1);
+  const shuraDepth = Math.max(0, Number(opts?.shuraDepth) || 0);
+  const secondaryAffix = (safeType !== 'dummy' && opts?.secondaryAffix && opts.secondaryAffix !== eliteAffix)
+    ? opts.secondaryAffix
+    : null;
+  const activeEdicts = Array.isArray(opts?.activeEdicts) ? opts.activeEdicts : [];
+  const hasEdict = (id) => activeEdicts.some((entry) => (typeof entry === 'string' ? entry === id : entry?.id === id));
+
+  const affixes = [];
+  if (safeType !== 'dummy' && eliteAffix) affixes.push(eliteAffix);
+  if (secondaryAffix && !affixes.includes(secondaryAffix)) affixes.push(secondaryAffix);
+  const tempAffixEntity = { eliteAffix: eliteAffix || null, secondaryAffix, affixes };
 
   let maxHp = Math.round(base.hp * scale);
   let maxPosture = Math.round(base.posture * (0.85 + 0.15 * scale));
@@ -171,21 +191,56 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
   let damage = Math.round(base.damage * (0.82 + 0.18 * scale));
   let atkCd = base.atkCd;
 
+  // Shura depth tempo & aggression scaling (movement & cooldowns, not pure HP sponges)
+  if (safeType !== 'dummy' && shuraDepth >= 1) {
+    speed *= 1 + Math.min(0.32, shuraDepth * 0.07);
+    atkCd *= Math.max(0.58, 1 - shuraDepth * 0.09);
+  }
+
   if (safeType !== 'dummy' && eliteAffix) {
     maxHp = Math.round(maxHp * 1.65);
     maxPosture = Math.round(maxPosture * 1.45);
     damage = Math.round(damage * 1.2);
-    if (eliteAffix === 'swift' || eliteAffix === 'haste') {
+    if (secondaryAffix) {
+      maxHp = Math.round(maxHp * 1.22);
+      maxPosture = Math.round(maxPosture * 1.18);
+      damage = Math.round(damage * 1.1);
+    }
+    if (hasAffix(tempAffixEntity, 'swift')) {
       speed *= 1.28;
       atkCd *= 0.78;
-    } else if (eliteAffix === 'armored' || eliteAffix === 'iron') {
+    }
+    if (hasAffix(tempAffixEntity, 'armored')) {
       maxHp = Math.round(maxHp * 1.25);
       maxPosture = Math.round(maxPosture * 1.25);
-    } else if (eliteAffix === 'frenzied' || eliteAffix === 'frenzy') {
+    }
+    if (hasAffix(tempAffixEntity, 'frenzied')) {
       damage = Math.round(damage * 1.18);
       atkCd *= 0.80;
     }
+    if (hasAffix(tempAffixEntity, 'vanguard')) {
+      maxPosture = Math.round(maxPosture * 1.20);
+    }
+    if (hasAffix(tempAffixEntity, 'duelist')) {
+      atkCd *= hasEdict('edict_blade_duel') ? 0.80 : 0.88;
+    }
+    if (hasAffix(tempAffixEntity, 'phantom')) {
+      speed *= 1.14;
+    }
+    if (hasAffix(tempAffixEntity, 'thunderbound')) {
+      atkCd *= 0.90;
+    }
   }
+
+  const mirrorShields = (safeType !== 'dummy' && hasAffix(tempAffixEntity, 'mirror'))
+    ? (2 + (shuraDepth >= 3 ? 1 : 0))
+    : 0;
+  const vanguardShield = (safeType !== 'dummy' && (hasAffix(tempAffixEntity, 'vanguard') || (shuraDepth >= 1 && hasAffix(tempAffixEntity, 'armored'))))
+    ? Math.round(maxHp * (0.28 + Math.min(0.22, shuraDepth * 0.05)))
+    : 0;
+  const duelistBeats = (safeType !== 'dummy' && hasAffix(tempAffixEntity, 'duelist'))
+    ? (2 + (shuraDepth >= 3 ? 1 : 0) + (hasEdict('edict_blade_duel') ? 1 : 0))
+    : 0;
 
   return {
     id: `enemy_${_enemyIdCounter++}`,
@@ -195,7 +250,7 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
     y: y ?? ARENA.H * 0.35,
     vx: 0,
     vy: 0,
-    radius: base.radius * (eliteAffix ? 1.12 : 1.0),
+    radius: base.radius * (secondaryAffix ? 1.18 : (eliteAffix ? 1.12 : 1.0)),
     hp: maxHp,
     maxHp,
     posture: 0,
@@ -212,6 +267,9 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
     parryWindowActive: false,
     parryRingProgress: 0,
     parryable: false,
+    parryChainRemaining: 0,
+    _hadParryChain: false,
+    _currentWindupDur: 0.72,
     sx: 1,
     sy: 1,
     splitOffset: 0,
@@ -223,6 +281,35 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null) {
     stunnedTimer: 0,
     wallSlamCd: 0,
     eliteAffix: eliteAffix || null,
+    secondaryAffix,
+    affixes,
+    shuraDepth,
+    mirrorShields,
+    mirrorAngle: rand(0, Math.PI * 2),
+    mirrorShotCd: rand(2.2, 3.2),
+    vanguardShield,
+    maxVanguardShield: vanguardShield,
+    tetherTargets: [],
+    tetherPulseCd: 0.5,
+    tetherProtectedBy: null,
+    duelistBeats,
+    phantomHitCount: 0,
+    phantomCd: 0,
+    phantomTrail: null,
+    enraged: false,
+    channelTimer: 0,
+    channelMaxTimer: 1.35,
+    channelCd: rand(2.4, 3.6),
+    beaconHasteTimer: 0,
+    lancerBackThrustDone: false,
+    _roninComboStep: 0,
+    _samuraiCleaveStep: 0,
+    _talismanVolleyCount: 0,
+    _parasolVolleyCount: 0,
+    _spiralDir: 1,
+    _decoyCd: 0,
+    _volatileSlamCd: 0,
+    isDecoy: false,
     bobPhase: rand(0, Math.PI * 2),
     dead: false,
     isBoss: false,
@@ -258,6 +345,9 @@ function spawnEnemyProjectile(state, opts) {
     fromPlayer: false,
     reflected: false,
     homing: false,
+    fromMirrorCaster: Boolean(opts.fromMirrorCaster),
+    curveRate: opts.curveRate || 0,
+    curveStopLife: opts.curveStopLife ?? 0.6,
     blastRadius: opts.blastRadius || 0,
     life: opts.life || 3.2,
     dead: false,
@@ -266,6 +356,56 @@ function spawnEnemyProjectile(state, opts) {
   };
   state.projectiles.push(proj);
   return proj;
+}
+
+function spawnNinjaDecoy(state, parent, angle) {
+  if (!state || !Array.isArray(state.enemies) || parent.isDecoy) return null;
+  let decoyCount = 0;
+  for (let i = 0; i < state.enemies.length; i++) {
+    if (state.enemies[i] && !state.enemies[i].dead && state.enemies[i].isDecoy) decoyCount += 1;
+  }
+  if (decoyCount >= 2) return null;
+
+  const pad = ARENA.MARGIN + 34;
+  const ox = clamp(parent.x + Math.cos(angle + Math.PI * 0.5) * 44, pad, ARENA.W - pad);
+  const oy = clamp(parent.y + Math.sin(angle + Math.PI * 0.5) * 44, pad, ARENA.H - pad);
+  const decoy = spawnEnemy('ninja', ox, oy, 1, null, { shuraDepth: 0 });
+  decoy.name = '烟影分身';
+  decoy.hp = 1;
+  decoy.maxHp = 1;
+  decoy.posture = 0;
+  decoy.maxPosture = 0;
+  decoy.radius = 17;
+  decoy.speed = 195;
+  decoy.damage = Math.max(8, Math.round(parent.damage * 0.48));
+  decoy.isDecoy = true;
+  decoy.life = 4.5;
+  decoy.attackCd = 0.8;
+  state.enemies.push(decoy);
+  state.vfx?.spawnAfterimage?.(ox, oy, parent.facing, '#3b6ea8', 0);
+  return decoy;
+}
+
+function queueThunderRings(state, player, count, baseDmg, ownerId, color = '#3b6ea8') {
+  if (!Array.isArray(state.hazardRings)) state.hazardRings = [];
+  for (let r = 0; r < count; r++) {
+    const ox = r === 0 ? 0 : rand(-125, 125);
+    const oy = r === 0 ? 0 : rand(-125, 125);
+    const delay = 0.92 + r * 0.24;
+    state.hazardRings.push({
+      x: clamp(player.x + (player.vx || 0) * 0.28 + ox, ARENA.MARGIN + 42, ARENA.W - ARENA.MARGIN - 42),
+      y: clamp(player.y + (player.vy || 0) * 0.28 + oy, ARENA.MARGIN + 42, ARENA.H - ARENA.MARGIN - 42),
+      radius: 76,
+      timer: delay,
+      maxTimer: delay,
+      damage: baseDmg,
+      kind: 'thunder',
+      color,
+      triggered: false,
+      ownerId
+    });
+  }
+  state.audio?.playThunderDrumWarning?.();
 }
 
 const MELEE_TOKEN_TYPES = new Set(['ronin', 'samurai', 'ninja', 'lancer']);
@@ -287,12 +427,37 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
   const dy = player.y - e.y;
   const d = Math.hypot(dx, dy) || 0.001;
   const toPlayer = Math.atan2(dy, dx);
-  const speedScale = (e.slowTimer > 0 ? 0.65 : 1.0);
-  const moveSpd = e.speed * speedScale;
-  const frenziedRate = (e.eliteAffix === 'frenzied' || e.eliteAffix === 'frenzy') ? 1.25 : 1.0;
+  const effShura = Math.max(e.shuraDepth || 0, getShuraDepth(state));
+  const edictMirror = hasShuraEdict(state, 'edict_mirror_court');
+  const edictDuel = hasShuraEdict(state, 'edict_blade_duel');
+  const projSpdMult = edictMirror ? 1.18 : 1.0;
 
-  if (e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'windup') {
+  const slowMult = e.slowTimer > 0 ? 0.65 : 1.0;
+  const enragedMult = (hasAffix(e, 'frenzied') && e.enraged) ? 1.35 : 1.0;
+  const tetherSpdMult = e.tetherProtectedBy ? 1.22 : 1.0;
+  const beaconSpdMult = (e.beaconHasteTimer || 0) > 0 ? 1.22 : 1.0;
+  const moveSpd = e.speed * slowMult * enragedMult * beaconSpdMult;
+
+  const frenziedBase = (hasAffix(e, 'frenzied') ? (e.enraged ? 1.35 : 1.18) : 1.0);
+  const cadenceMult = frenziedBase * tetherSpdMult * beaconSpdMult * (edictDuel && hasAffix(e, 'duelist') ? 1.12 : 1.0);
+
+  if (e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'windup' && e.state !== 'phantom_ambush_windup') {
     e.facing = dx >= -4 ? 1 : -1;
+  }
+
+  // Handle channeling state (thunderbound affix or Shura monk)
+  if (e.state === 'channeling') {
+    e.vx *= Math.pow(0.05, dt);
+    e.vy *= Math.pow(0.05, dt);
+    e.parryable = false;
+    e.parryWindowActive = false;
+    e.parryRingProgress = 0;
+    if ((e.channelTimer || 0) <= 0) {
+      e.state = 'recover';
+      e.stateTimer = 0.55;
+      e.attackCd = e.baseAtkCd * 0.85;
+    }
+    return;
   }
 
   // Handle recovery / stagger states
@@ -304,7 +469,57 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
     e.thrustLine = null;
     if (e.stateTimer <= 0) {
       e.state = 'chase';
+      e._roninComboStep = 0;
+      e._samuraiCleaveStep = 0;
+      e.lancerBackThrustDone = false;
       e.attackCd = Math.max(e.attackCd, e.baseAtkCd * 0.45);
+    }
+    return;
+  }
+
+  // Universal Phantom ambush windup (0.56s crisp red ring behind/beside player)
+  if (e.state === 'phantom_ambush_windup') {
+    e.stateTimer -= dt;
+    const dur = e._currentWindupDur || 0.56;
+    e.parryable = true;
+    e.parryRingProgress = clamp(1 - e.stateTimer / dur, 0, 1.02);
+    e.parryWindowActive = e.parryRingProgress >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
+    e.facing = Math.cos(e.aimAngle) >= 0 ? 1 : -1;
+    e.vx *= 0.2;
+    e.vy *= 0.2;
+    if (e.stateTimer <= 0) {
+      e.state = 'dash_strike';
+      e.stateTimer = 0.20;
+      e.dashElapsed = 0;
+      e.attackHasHit = false;
+      e.parryable = true;
+      e.parryWindowActive = true;
+      e.parryRingProgress = 1.0;
+      e.vx = Math.cos(e.aimAngle) * 590;
+      e.vy = Math.sin(e.aimAngle) * 590;
+      state.audio?.playWhoosh?.(1);
+      state.vfx?.spawnSlash?.({
+        x: e.x, y: e.y, angle: e.aimAngle, dir: 1, radius: 74, heavy: false,
+        fillStyle: 'rgba(59, 110, 168, 0.48)', edgeStroke: '#3b6ea8', dur: 0.14
+      });
+    }
+    return;
+  }
+
+  // Universal Duelist multi-beat parry chain follow-up state
+  if (e.state === 'parry_chain_next') {
+    e.stateTimer -= dt;
+    e.parryable = false;
+    e.parryWindowActive = false;
+    e.parryRingProgress = 0;
+    if (e.stateTimer <= 0) {
+      const dur = Math.max(0.40, 0.54 / cadenceMult);
+      e.state = 'windup';
+      e.aimAngle = toPlayer;
+      e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+      e.stateTimer = dur;
+      e._currentWindupDur = dur;
+      e.parryRingProgress = 0;
     }
     return;
   }
@@ -313,7 +528,7 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
   if (e.type === 'ronin') {
     if (e.state === 'windup') {
       e.stateTimer -= dt;
-      const windupDur = 0.72 / frenziedRate;
+      const windupDur = e._currentWindupDur || (0.72 / cadenceMult);
       e.parryable = true;
       e.parryRingProgress = clamp(1 - e.stateTimer / windupDur, 0, 1.02);
       e.parryWindowActive = e.parryRingProgress >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
@@ -325,13 +540,25 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         e.parryable = true;
         e.parryWindowActive = true;
         e.parryRingProgress = 1.0;
-        e.vx = Math.cos(e.aimAngle) * 440;
-        e.vy = Math.sin(e.aimAngle) * 440;
+        e.vx = Math.cos(e.aimAngle) * (effShura >= 1 ? 500 : 440);
+        e.vy = Math.sin(e.aimAngle) * (effShura >= 1 ? 500 : 440);
         state.audio?.playWhoosh?.(0);
         state.vfx?.spawnSlash?.({
-          x: e.x, y: e.y, angle: e.aimAngle, dir: 1, radius: 66, heavy: false,
+          x: e.x, y: e.y, angle: e.aimAngle, dir: e._roninComboStep % 2 === 0 ? 1 : -1, radius: 66, heavy: false,
           fillStyle: 'rgba(220, 74, 74, 0.45)', edgeStroke: '#dc4a4a', dur: 0.14
         });
+        if (effShura >= 2 && e._roninComboStep >= 1) {
+          spawnEnemyProjectile(state, {
+            x: e.x + Math.cos(e.aimAngle) * 24,
+            y: e.y + Math.sin(e.aimAngle) * 24,
+            angle: e.aimAngle,
+            speed: 355 * projSpdMult,
+            kind: 'wind_crescent',
+            radius: 20,
+            color: '#dc4a4a',
+            damage: Math.round(e.damage * 0.85)
+          });
+        }
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
@@ -354,24 +581,41 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
-        e.state = 'recover';
-        e.stateTimer = 0.55;
-        e.attackCd = e.baseAtkCd;
         e.parryable = false;
         e.parryWindowActive = false;
         e.parryRingProgress = 0;
+        const maxSteps = effShura >= 1 ? 2 : 1;
+        e._roninComboStep = (e._roninComboStep || 0) + 1;
+        if (e._roninComboStep < maxSteps && d <= 260) {
+          const followDur = Math.max(0.42, 0.56 / cadenceMult);
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = followDur;
+          e._currentWindupDur = followDur;
+        } else {
+          e._roninComboStep = 0;
+          e.state = 'recover';
+          e.stateTimer = effShura >= 1 ? 0.46 : 0.55;
+          e.attackCd = e.baseAtkCd;
+        }
       }
     } else {
-      if (d <= 122 && e.attackCd <= 0) {
+      if (d <= 128 && e.attackCd <= 0) {
         if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
           e.attackCd = rand(0.25, 0.50);
           strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
         } else {
           if (tokenBudget) tokenBudget.active += 1;
+          const dur = Math.max(0.44, 0.72 / cadenceMult);
           e.state = 'windup';
           e.aimAngle = toPlayer;
           e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-          e.stateTimer = 0.72 / frenziedRate;
+          e.stateTimer = dur;
+          e._currentWindupDur = dur;
+          e._roninComboStep = 0;
+          e.parryChainRemaining = hasAffix(e, 'duelist') ? Math.max(1, (e.duelistBeats || 2) - 1) : (effShura >= 1 ? 1 : 0);
+          e._hadParryChain = false;
           e.parryRingProgress = 0;
           e.vx *= 0.25;
           e.vy *= 0.25;
@@ -384,10 +628,15 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
   } else if (e.type === 'samurai') {
     if (e.state === 'windup') {
       e.stateTimer -= dt;
-      const windupDur = 0.92 / frenziedRate;
+      const windupDur = e._currentWindupDur || (0.92 / cadenceMult);
+      const rawProg = clamp(1 - e.stateTimer / windupDur, 0, 1.02);
+      // Shura 2+: readable delayed feint rhythm (brisk start -> holds briefly before red window)
+      const visualProg = (effShura >= 2 && e._samuraiCleaveStep === 0)
+        ? (rawProg < 0.35 ? rawProg * 1.3 : (rawProg < 0.55 ? 0.455 + (rawProg - 0.35) * 0.22 : clamp(0.50 + (rawProg - 0.55) / 0.45 * 0.50, 0, 1.02)))
+        : rawProg;
       e.parryable = true;
-      e.parryRingProgress = clamp(1 - e.stateTimer / windupDur, 0, 1.02);
-      e.parryWindowActive = e.parryRingProgress >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
+      e.parryRingProgress = visualProg;
+      e.parryWindowActive = visualProg >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
       if (e.stateTimer <= 0) {
         e.state = 'dash_strike';
         e.stateTimer = 0.24;
@@ -396,13 +645,30 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         e.parryable = true;
         e.parryWindowActive = true;
         e.parryRingProgress = 1.0;
-        e.vx = Math.cos(e.aimAngle) * 320;
-        e.vy = Math.sin(e.aimAngle) * 320;
+        e.vx = Math.cos(e.aimAngle) * (effShura >= 1 ? 375 : 320);
+        e.vy = Math.sin(e.aimAngle) * (effShura >= 1 ? 375 : 320);
         state.audio?.playWhoosh?.(2);
         state.vfx?.spawnSlash?.({
-          x: e.x, y: e.y, angle: e.aimAngle, dir: -1, radius: 92, heavy: true,
+          x: e.x, y: e.y, angle: e.aimAngle, dir: e._samuraiCleaveStep % 2 === 0 ? -1 : 1, radius: 92, heavy: true,
           fillStyle: 'rgba(185, 50, 50, 0.56)', edgeStroke: '#fff3cf', dur: 0.17
         });
+        if (effShura >= 1 && e._samuraiCleaveStep === 0) {
+          // Cross shockwave on heavy overhead slam
+          for (let k = 0; k < 4; k++) {
+            const ca = e.aimAngle + k * Math.PI * 0.5;
+            spawnEnemyProjectile(state, {
+              x: e.x + Math.cos(ca) * 26,
+              y: e.y + Math.sin(ca) * 26,
+              angle: ca,
+              speed: 270 * projSpdMult,
+              kind: 'wind_crescent',
+              radius: 18,
+              color: '#dc4a4a',
+              damage: Math.round(e.damage * 0.72),
+              life: 1.4
+            });
+          }
+        }
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
@@ -425,24 +691,40 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
-        e.state = 'recover';
-        e.stateTimer = 0.85;
-        e.attackCd = e.baseAtkCd;
         e.parryable = false;
         e.parryWindowActive = false;
         e.parryRingProgress = 0;
+        if (effShura >= 1 && e._samuraiCleaveStep === 0 && d <= 200) {
+          e._samuraiCleaveStep = 1;
+          const cleaveDur = Math.max(0.46, 0.62 / cadenceMult);
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = cleaveDur;
+          e._currentWindupDur = cleaveDur;
+        } else {
+          e._samuraiCleaveStep = 0;
+          e.state = 'recover';
+          e.stateTimer = effShura >= 1 ? 0.68 : 0.85;
+          e.attackCd = e.baseAtkCd;
+        }
       }
     } else {
-      if (d <= 128 && e.attackCd <= 0) {
+      if (d <= 134 && e.attackCd <= 0) {
         if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
           e.attackCd = rand(0.25, 0.50);
           strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
         } else {
           if (tokenBudget) tokenBudget.active += 1;
+          const dur = Math.max(0.56, (effShura >= 2 ? 1.06 : 0.92) / cadenceMult);
           e.state = 'windup';
           e.aimAngle = toPlayer;
           e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-          e.stateTimer = 0.92 / frenziedRate;
+          e.stateTimer = dur;
+          e._currentWindupDur = dur;
+          e._samuraiCleaveStep = 0;
+          e.parryChainRemaining = hasAffix(e, 'duelist') ? Math.max(1, (e.duelistBeats || 2) - 1) : 0;
+          e._hadParryChain = false;
           e.parryRingProgress = 0;
           e.vx = 0;
           e.vy = 0;
@@ -456,31 +738,77 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
     if (e.state === 'windup') {
       e.stateTimer -= dt;
       if (e.stateTimer <= 0) {
-        const isSpread = e.eliteAffix === 'mirror' || Math.random() < 0.45;
-        if (isSpread) {
-          for (const off of [-0.26, 0, 0.26]) {
+        e._talismanVolleyCount = (e._talismanVolleyCount || 0) + 1;
+        if (effShura >= 2 && e._talismanVolleyCount % 2 === 1) {
+          // 5-way mirror fan at Shura 2+
+          for (const off of [-0.46, -0.23, 0, 0.23, 0.46]) {
             spawnEnemyProjectile(state, {
               x: e.x + Math.cos(toPlayer + off) * 20,
               y: e.y + Math.sin(toPlayer + off) * 20,
               angle: toPlayer + off,
-              speed: 290,
+              speed: 300 * projSpdMult,
+              kind: 'mirror_shard',
+              color: '#2c7a62',
+              damage: e.damage,
+              fromMirrorCaster: hasAffix(e, 'mirror')
+            });
+          }
+        } else if (effShura >= 1 && e._talismanVolleyCount % 2 === 0) {
+          // Curved boomerang talismans
+          for (const side of [-1, 1]) {
+            spawnEnemyProjectile(state, {
+              x: e.x + Math.cos(toPlayer + side * 0.45) * 20,
+              y: e.y + Math.sin(toPlayer + side * 0.45) * 20,
+              angle: toPlayer + side * 0.45,
+              speed: 315 * projSpdMult,
+              kind: 'talisman',
+              color: '#dc4a4a',
+              damage: e.damage,
+              curveRate: -side * 1.15,
+              curveStopLife: 1.9,
+              life: 3.1
+            });
+          }
+        } else {
+          const isSpread = effShura >= 1 || hasAffix(e, 'mirror') || Math.random() < 0.45;
+          if (isSpread) {
+            for (const off of [-0.26, 0, 0.26]) {
+              spawnEnemyProjectile(state, {
+                x: e.x + Math.cos(toPlayer + off) * 20,
+                y: e.y + Math.sin(toPlayer + off) * 20,
+                angle: toPlayer + off,
+                speed: 290 * projSpdMult,
+                kind: 'talisman',
+                damage: e.damage
+              });
+            }
+          } else {
+            spawnEnemyProjectile(state, {
+              x: e.x + Math.cos(toPlayer) * 20,
+              y: e.y + Math.sin(toPlayer) * 20,
+              angle: toPlayer,
+              speed: 335 * projSpdMult,
               kind: 'talisman',
               damage: e.damage
             });
           }
-        } else {
+        }
+        // Mirror Court edict bonus deflectable mirror talisman
+        if (edictMirror && effShura >= 1) {
           spawnEnemyProjectile(state, {
-            x: e.x + Math.cos(toPlayer) * 20,
-            y: e.y + Math.sin(toPlayer) * 20,
+            x: e.x + Math.cos(toPlayer) * 22,
+            y: e.y + Math.sin(toPlayer) * 22,
             angle: toPlayer,
-            speed: 335,
-            kind: 'talisman',
-            damage: e.damage
+            speed: 345 * projSpdMult,
+            kind: 'mirror_shard',
+            color: '#2c7a62',
+            damage: Math.round(e.damage * 0.95),
+            fromMirrorCaster: true
           });
         }
         e.state = 'recover';
-        e.stateTimer = 0.45;
-        e.attackCd = e.baseAtkCd;
+        e.stateTimer = effShura >= 1 ? 0.36 : 0.45;
+        e.attackCd = e.baseAtkCd / cadenceMult;
       }
     } else {
       // Keep comfortable distance (260-380px)
@@ -497,13 +825,13 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
       }
       if (e.attackCd <= 0) {
         e.state = 'windup';
-        e.stateTimer = 0.48;
+        e.stateTimer = 0.48 / Math.max(1, cadenceMult * 0.9);
       }
     }
   } else if (e.type === 'ninja') {
     if (e.state === 'windup') {
       e.stateTimer -= dt;
-      const windupDur = 0.58 / frenziedRate;
+      const windupDur = e._currentWindupDur || (0.58 / cadenceMult);
       e.parryable = true;
       e.parryRingProgress = clamp(1 - e.stateTimer / windupDur, 0, 1.02);
       e.parryWindowActive = e.parryRingProgress >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
@@ -515,9 +843,13 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         e.parryable = true;
         e.parryWindowActive = true;
         e.parryRingProgress = 1.0;
-        e.vx = Math.cos(e.aimAngle) * 620;
-        e.vy = Math.sin(e.aimAngle) * 620;
+        e.vx = Math.cos(e.aimAngle) * (effShura >= 1 ? 670 : 620);
+        e.vy = Math.sin(e.aimAngle) * (effShura >= 1 ? 670 : 620);
         state.vfx?.spawnAfterimage?.(e.x, e.y, e.facing, '#2c4c57', 0);
+        if (effShura >= 1 && !e.isDecoy && (e._decoyCd || 0) <= 0) {
+          e._decoyCd = 6.0;
+          spawnNinjaDecoy(state, e, e.aimAngle);
+        }
       }
     } else if (e.state === 'dash_strike') {
       e.stateTimer -= dt;
@@ -541,8 +873,8 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
       }
       if (e.stateTimer <= 0) {
         e.state = 'recover';
-        e.stateTimer = 0.42;
-        e.attackCd = e.baseAtkCd;
+        e.stateTimer = effShura >= 1 ? 0.34 : 0.42;
+        e.attackCd = e.baseAtkCd / cadenceMult;
         e.parryable = false;
         e.parryWindowActive = false;
         e.parryRingProgress = 0;
@@ -556,24 +888,29 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
 
       if (e.attackCd <= 0) {
         if (d > 190 && d < 460 && Math.random() < 0.55) {
-          // Throw swift shurikens
-          for (const off of [-0.16, 0.16]) {
+          // Throw swift shurikens (3-way fan in Shura)
+          const fan = effShura >= 1 ? [-0.22, 0, 0.22] : [-0.16, 0.16];
+          for (const off of fan) {
             spawnEnemyProjectile(state, {
-              x: e.x, y: e.y, angle: toPlayer + off, speed: 440,
+              x: e.x, y: e.y, angle: toPlayer + off, speed: 440 * projSpdMult,
               kind: 'shuriken', radius: 9, damage: Math.round(e.damage * 0.78), color: '#3a4654'
             });
           }
-          e.attackCd = e.baseAtkCd * 0.78;
+          e.attackCd = (e.baseAtkCd * 0.78) / cadenceMult;
         } else if (d <= 250) {
           if (tokenBudget && tokenBudget.active >= tokenBudget.max) {
             e.attackCd = rand(0.25, 0.50);
             strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
           } else {
             if (tokenBudget) tokenBudget.active += 1;
+            const dur = Math.max(0.38, 0.58 / cadenceMult);
             e.state = 'windup';
             e.aimAngle = toPlayer;
             e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
-            e.stateTimer = 0.58 / frenziedRate;
+            e.stateTimer = dur;
+            e._currentWindupDur = dur;
+            e.parryChainRemaining = hasAffix(e, 'duelist') ? Math.max(1, (e.duelistBeats || 2) - 1) : 0;
+            e._hadParryChain = false;
             e.parryRingProgress = 0;
             e.vx *= 0.15;
             e.vy *= 0.15;
@@ -585,24 +922,54 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
     if (e.state === 'windup') {
       e.stateTimer -= dt;
       if (e.stateTimer <= 0) {
-        // Release spiral deflectable talisman barrage
-        const count = e.eliteAffix ? 8 : 6;
+        e._parasolVolleyCount = (e._parasolVolleyCount || 0) + 1;
+        // Release counter-rotating spiral deflectable talisman barrage
+        const count = effShura >= 2 ? 10 : ((effShura >= 1 || e.eliteAffix) ? 8 : 6);
+        e._spiralDir = -(e._spiralDir || 1);
         for (let i = 0; i < count; i++) {
           const a = e.spiralAngle + (Math.PI * 2 * i) / count;
           spawnEnemyProjectile(state, {
             x: e.x + Math.cos(a) * 24,
             y: e.y + Math.sin(a) * 24,
             angle: a,
-            speed: 245,
+            speed: (effShura >= 1 ? 265 : 245) * projSpdMult,
             kind: 'talisman',
             color: '#d9536f',
             damage: e.damage
           });
         }
-        e.spiralAngle += 0.45;
+        // In Shura, every 2nd volley condenses a slow deflectable crimson orb!
+        if (effShura >= 1 && e._parasolVolleyCount % 2 === 0) {
+          spawnEnemyProjectile(state, {
+            x: e.x + Math.cos(toPlayer) * 28,
+            y: e.y + Math.sin(toPlayer) * 28,
+            angle: toPlayer,
+            speed: 175 * projSpdMult,
+            kind: 'crimson_orb',
+            radius: 18,
+            blastRadius: 85,
+            color: '#dc3d56',
+            damage: Math.round(e.damage * 1.35),
+            life: 4.5
+          });
+          state.vfx?.spawnFloatingText?.(e.x, e.y - 42, '绯珠凝露!', '#c93a5a', 1.02);
+        }
+        if (edictMirror && effShura >= 1) {
+          spawnEnemyProjectile(state, {
+            x: e.x + Math.cos(toPlayer) * 26,
+            y: e.y + Math.sin(toPlayer) * 26,
+            angle: toPlayer,
+            speed: 335 * projSpdMult,
+            kind: 'mirror_shard',
+            color: '#2c7a62',
+            damage: e.damage,
+            fromMirrorCaster: true
+          });
+        }
+        e.spiralAngle += 0.48 * e._spiralDir;
         e.state = 'recover';
-        e.stateTimer = 0.65;
-        e.attackCd = e.baseAtkCd;
+        e.stateTimer = effShura >= 1 ? 0.52 : 0.65;
+        e.attackCd = e.baseAtkCd / cadenceMult;
       }
     } else {
       const wantDist = 230;
@@ -618,29 +985,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
     if (e.state === 'windup') {
       e.stateTimer -= dt;
       if (e.stateTimer <= 0) {
-        // Summon glowing thunder drum ring at player position (1.05s telegraph)
-        if (!Array.isArray(state.hazardRings)) state.hazardRings = [];
-        const rings = e.eliteAffix ? 2 : 1;
-        for (let r = 0; r < rings; r++) {
-          const ox = r === 0 ? 0 : rand(-115, 115);
-          const oy = r === 0 ? 0 : rand(-115, 115);
-          state.hazardRings.push({
-            x: clamp(player.x + player.vx * 0.25 + ox, ARENA.MARGIN + 40, ARENA.W - ARENA.MARGIN - 40),
-            y: clamp(player.y + player.vy * 0.25 + oy, ARENA.MARGIN + 40, ARENA.H - ARENA.MARGIN - 40),
-            radius: 76,
-            timer: 1.05,
-            maxTimer: 1.05,
-            damage: e.damage,
-            kind: 'thunder',
-            color: '#3b6ea8',
-            triggered: false,
-            ownerId: e.id
-          });
-        }
-        state.audio?.playThunderDrumWarning?.();
+        const rings = effShura >= 2 ? 3 : ((effShura >= 1 || e.eliteAffix) ? 2 : 1);
+        queueThunderRings(state, player, rings, e.damage, e.id, '#3b6ea8');
         e.state = 'recover';
-        e.stateTimer = 0.60;
-        e.attackCd = e.baseAtkCd;
+        e.stateTimer = effShura >= 1 ? 0.50 : 0.60;
+        e.attackCd = e.baseAtkCd / cadenceMult;
       }
     } else {
       if (d < 290) {
@@ -651,14 +1000,25 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         e.vy = lerp(e.vy, Math.sin(toPlayer + 1.57) * moveSpd * 0.45, dt * 3);
       }
       if (e.attackCd <= 0) {
-        e.state = 'windup';
-        e.stateTimer = 0.55;
+        if (effShura >= 1) {
+          // Interruptible channeling state before calling cascading thunder rings!
+          e.channelMaxTimer = 1.35;
+          e.channelTimer = 1.35;
+          e.state = 'channeling';
+          e.vx = 0;
+          e.vy = 0;
+          state.vfx?.spawnFloatingText?.(e.x, e.y - 44, '雷鼓吟唱!', '#3b6ea8', 1.12);
+          state.audio?.playThunderDrumWarning?.();
+        } else {
+          e.state = 'windup';
+          e.stateTimer = 0.55;
+        }
       }
     }
   } else if (e.type === 'lancer') {
     if (e.state === 'windup') {
       e.stateTimer -= dt;
-      const windupDur = 0.88 / frenziedRate;
+      const windupDur = e._currentWindupDur || (0.88 / cadenceMult);
       const progress = clamp(1 - e.stateTimer / windupDur, 0, 1.02);
       e.parryable = true;
       e.parryRingProgress = progress;
@@ -682,8 +1042,8 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         e.parryWindowActive = true;
         e.parryRingProgress = 1.0;
         e.thrustLine = null;
-        e.vx = Math.cos(e.aimAngle) * 760;
-        e.vy = Math.sin(e.aimAngle) * 760;
+        e.vx = Math.cos(e.aimAngle) * (effShura >= 1 ? 820 : 760);
+        e.vy = Math.sin(e.aimAngle) * (effShura >= 1 ? 820 : 760);
         state.audio?.playWhoosh?.(2);
       }
     } else if (e.state === 'charge') {
@@ -707,12 +1067,26 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
         damagePlayer(state, e.damage, e.x, e.y);
       }
       if (e.stateTimer <= 0) {
-        e.state = 'recover';
-        e.stateTimer = 0.72;
-        e.attackCd = e.baseAtkCd;
         e.parryable = false;
         e.parryWindowActive = false;
         e.parryRingProgress = 0;
+        if (effShura >= 1 && !e.lancerBackThrustDone) {
+          e.lancerBackThrustDone = true;
+          const btDur = Math.max(0.42, 0.52 / Math.max(1, cadenceMult * 0.9));
+          e.state = 'windup';
+          e.aimAngle = toPlayer;
+          e.facing = Math.cos(toPlayer) >= 0 ? 1 : -1;
+          e.stateTimer = btDur;
+          e._currentWindupDur = btDur;
+          e.vx *= 0.15;
+          e.vy *= 0.15;
+          state.vfx?.spawnFloatingText?.(e.x, e.y - 42, '回马枪!', '#dc4a4a', 1.12);
+        } else {
+          e.lancerBackThrustDone = false;
+          e.state = 'recover';
+          e.stateTimer = effShura >= 1 ? 0.58 : 0.72;
+          e.attackCd = e.baseAtkCd / cadenceMult;
+        }
       }
     } else {
       if (e.attackCd <= 0 && d <= 390) {
@@ -721,9 +1095,14 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
           strafeMeleeWait(e, toPlayer, d, moveSpd, dt);
         } else {
           if (tokenBudget) tokenBudget.active += 1;
+          const dur = Math.max(0.54, 0.88 / cadenceMult);
           e.state = 'windup';
           e.aimAngle = toPlayer;
-          e.stateTimer = 0.88 / frenziedRate;
+          e.stateTimer = dur;
+          e._currentWindupDur = dur;
+          e.lancerBackThrustDone = false;
+          e.parryChainRemaining = hasAffix(e, 'duelist') ? Math.max(1, (e.duelistBeats || 2) - 1) : 0;
+          e._hadParryChain = false;
           e.vx = 0;
           e.vy = 0;
         }
@@ -796,15 +1175,63 @@ export function updateEnemies(state, dt, timeSec = 0) {
     if (!en || en.dead) continue;
     if (
       MELEE_TOKEN_TYPES.has(en.type)
-      && (en.state === 'windup' || en.state === 'dash_strike' || en.state === 'charge')
+      && (en.state === 'windup' || en.state === 'dash_strike' || en.state === 'charge' || en.state === 'phantom_ambush_windup')
       && (en.postureBrokenTimer || 0) <= 0
       && (en.stunnedTimer || 0) <= 0
     ) {
       activeMeleeCount += 1;
     }
   }
-  const maxMeleeTokens = 2 + ((state.run?.shuraDepth || 0) > 0 ? 1 : 0);
+  const roomShuraDepth = getShuraDepth(state);
+  let maxMeleeTokens = 2;
+  if (roomShuraDepth >= 4) maxMeleeTokens = 5;
+  else if (roomShuraDepth >= 2) maxMeleeTokens = 4;
+  else if (roomShuraDepth >= 1) maxMeleeTokens = 3;
+  if (hasShuraEdict(state, 'edict_relentless_tide')) maxMeleeTokens += 1;
   const tokenBudget = { active: activeMeleeCount, max: maxMeleeTokens };
+
+  // Reset & rebuild live Blood Tether links (handles >400px stretch snapping cleanly!)
+  for (let i = 0; i < state.enemies.length; i++) {
+    const en = state.enemies[i];
+    if (en && !en.dead) en.tetherProtectedBy = null;
+  }
+  for (let i = 0; i < state.enemies.length; i++) {
+    const caster = state.enemies[i];
+    if (!caster || caster.dead || caster.isDummy || !hasAffix(caster, 'tether')) continue;
+    const curLinks = Array.isArray(caster.tetherTargets) ? caster.tetherTargets : [];
+    const kept = [];
+    const snapped = [];
+    for (let k = 0; k < curLinks.length; k++) {
+      const targetId = curLinks[k];
+      const ally = state.enemies.find((x) => x && !x.dead && x.id === targetId && x !== caster);
+      if (!ally) continue;
+      if (dist(caster.x, caster.y, ally.x, ally.y) > 400) {
+        snapped.push(ally.id);
+      } else {
+        kept.push(ally.id);
+      }
+    }
+    if (snapped.length > 0) {
+      triggerTetherSnap(state, caster, snapped, 'stretch');
+    }
+    caster.tetherPulseCd = Math.max(0, (caster.tetherPulseCd || 0) - safeDt);
+    if (kept.length < 2 && caster.tetherPulseCd <= 0 && (caster.postureBrokenTimer || 0) <= 0 && (caster.stunnedTimer || 0) <= 0) {
+      const candidates = state.enemies
+        .filter((x) => x && !x.dead && !x.isDummy && !x.isDecoy && x !== caster && !kept.includes(x.id))
+        .map((x) => ({ ally: x, d: dist(caster.x, caster.y, x.x, x.y) }))
+        .filter((item) => item.d <= 330)
+        .sort((a, b) => a.d - b.d);
+      for (let c = 0; c < candidates.length && kept.length < 2; c++) {
+        kept.push(candidates[c].ally.id);
+      }
+      caster.tetherPulseCd = 1.6;
+    }
+    caster.tetherTargets = kept;
+    for (let k = 0; k < kept.length; k++) {
+      const ally = state.enemies.find((x) => x && !x.dead && x.id === kept[k]);
+      if (ally) ally.tetherProtectedBy = caster.id;
+    }
+  }
 
   for (let i = state.enemies.length - 1; i >= 0; i--) {
     const e = state.enemies[i];
@@ -818,12 +1245,84 @@ export function updateEnemies(state, dt, timeSec = 0) {
     if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - safeDt);
     if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - safeDt);
     if (e.wallSlamCd > 0) e.wallSlamCd = Math.max(0, e.wallSlamCd - safeDt);
+    if (e.phantomCd > 0) e.phantomCd = Math.max(0, e.phantomCd - safeDt);
+    if (e.beaconHasteTimer > 0) e.beaconHasteTimer = Math.max(0, e.beaconHasteTimer - safeDt);
+    if (e._decoyCd > 0) e._decoyCd = Math.max(0, e._decoyCd - safeDt);
+    if (e._volatileSlamCd > 0) e._volatileSlamCd = Math.max(0, e._volatileSlamCd - safeDt);
+    if (e.phantomTrail) {
+      e.phantomTrail.timer -= safeDt;
+      if (e.phantomTrail.timer <= 0) e.phantomTrail = null;
+    }
     e.sx = lerp(e.sx || 1, 1, clamp(safeDt * 14, 0, 1));
     e.sy = lerp(e.sy || 1, 1, clamp(safeDt * 14, 0, 1));
+
+    // Ninja smoke decoy lifetime expiration
+    if (e.isDecoy) {
+      e.life = (e.life ?? 4.5) - safeDt;
+      if (e.life <= 0) {
+        e.dead = true;
+        e.hp = 0;
+        state.vfx?.spawnAfterimage?.(e.x, e.y, e.facing, '#64748b', 0);
+        continue;
+      }
+    }
 
     // Dojo wooden dummy stays rooted
     if (e.isDummy || e.type === 'dummy') {
       continue;
+    }
+
+    // Interactive affix passive ticks
+    const effShura = Math.max(e.shuraDepth || 0, roomShuraDepth);
+    if (hasAffix(e, 'mirror')) {
+      e.mirrorAngle = (e.mirrorAngle || 0) + safeDt * 2.1;
+      if ((e.mirrorShields || 0) > 0 && player && !player.dead && (e.postureBrokenTimer || 0) <= 0 && (e.stunnedTimer || 0) <= 0) {
+        e.mirrorShotCd = (e.mirrorShotCd ?? 2.6) - safeDt;
+        if (e.mirrorShotCd <= 0) {
+          e.mirrorShotCd = rand(2.6, 3.8);
+          const aim = angleTo(e.x, e.y, player.x, player.y);
+          const projSpd = 325 * (hasShuraEdict(state, 'edict_mirror_court') ? 1.18 : 1.0);
+          spawnEnemyProjectile(state, {
+            x: e.x + Math.cos(aim) * 24,
+            y: e.y + Math.sin(aim) * 24,
+            angle: aim,
+            speed: projSpd,
+            kind: 'mirror_shard',
+            color: '#2c7a62',
+            damage: Math.round(e.damage * 0.92),
+            fromMirrorCaster: true
+          });
+          state.vfx?.spawnFloatingText?.(e.x, e.y - 38, '镜符!', '#2c7a62', 0.96);
+        }
+      }
+    }
+    if (hasAffix(e, 'frenzied') && !e.enraged && e.hp > 0 && e.hp <= e.maxHp * 0.55) {
+      e.enraged = true;
+      state.vfx?.spawnShockwave?.(e.x, e.y, 92, '#dc4a4a', 4.6);
+      state.vfx?.spawnFloatingText?.(e.x, e.y - (e.radius || 22) - 30, '修罗狂化!', '#c83e3b', 1.24);
+    }
+    if ((e.channelTimer || 0) > 0) {
+      if ((e.postureBrokenTimer || 0) > 0 || (e.stunnedTimer || 0) > 0) {
+        e.channelTimer = 0;
+      } else {
+        e.channelTimer = Math.max(0, e.channelTimer - safeDt);
+        if (e.channelTimer <= 0 && player && !player.dead) {
+          const rings = e.type === 'monk' ? (effShura >= 2 ? 3 : 2) : 3;
+          queueThunderRings(state, player, rings, e.damage, e.id, '#3b6ea8');
+          e.channelCd = Math.max(3.6, 5.4 - effShura * 0.3);
+        }
+      }
+    } else if (hasAffix(e, 'thunderbound') && player && !player.dead && (e.postureBrokenTimer || 0) <= 0 && (e.stunnedTimer || 0) <= 0) {
+      e.channelCd = (e.channelCd ?? 3.0) - safeDt;
+      if (e.channelCd <= 0 && e.state !== 'windup' && e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'phantom_ambush_windup') {
+        e.channelMaxTimer = 1.35;
+        e.channelTimer = 1.35;
+        e.state = 'channeling';
+        e.vx = 0;
+        e.vy = 0;
+        state.vfx?.spawnFloatingText?.(e.x, e.y - (e.radius || 22) - 34, '吟唱雷法!', '#3b6ea8', 1.12);
+        state.audio?.playThunderDrumWarning?.();
+      }
     }
 
     // Posture recovery
@@ -951,6 +1450,29 @@ export function updateEnemies(state, dt, timeSec = 0) {
     }
     if (slammed) {
       triggerWallSlam(state, e, prevSpeed, slamNormal);
+      // Lancer hitting a wall at Shura 1+ immediately pivots into a quick parryable back-thrust (unless heavily stunned by Wall Slam perk!)
+      if (
+        !e.dead &&
+        e.type === 'lancer' &&
+        e.state === 'charge' &&
+        effShura >= 1 &&
+        !e.lancerBackThrustDone &&
+        (e.stunnedTimer || 0) <= 0.25 &&
+        player &&
+        !player.dead
+      ) {
+        e.lancerBackThrustDone = true;
+        e.stunnedTimer = 0;
+        const btDur = Math.max(0.42, 0.52);
+        e.state = 'windup';
+        e.aimAngle = angleTo(e.x, e.y, player.x, player.y);
+        e.facing = Math.cos(e.aimAngle) >= 0 ? 1 : -1;
+        e.stateTimer = btDur;
+        e._currentWindupDur = btDur;
+        e.vx *= 0.2;
+        e.vy *= 0.2;
+        state.vfx?.spawnFloatingText?.(e.x, e.y - 42, '回马枪!', '#dc4a4a', 1.12);
+      }
     }
 
     // Collide & slam into arena props (lantern, sake_jar, rock)
@@ -1006,10 +1528,16 @@ export function updateProjectiles(state, dt, timeSec = 0) {
         state.vfx?.spawnShockwave?.(p.x, p.y, p.blastRadius, p.color || '#3b6ea8', 4.6);
         for (let t = 0; t < targets.length; t++) {
           if (dist(p.x, p.y, targets[t].x, targets[t].y) <= p.blastRadius + (targets[t].radius || 22)) {
-            damageEnemy(state, targets[t], Math.round((p.damage || 20) * 0.85), { isProc: true, hitstop: 0 });
+            damageEnemy(state, targets[t], Math.round((p.damage || 20) * 0.85), {
+              isProc: true,
+              isReflected: Boolean(p.reflected),
+              shatterShields: Boolean(p.shatterShields),
+              postureFlat: p.reflected && (p.kind === 'crimson_orb' || p.kind === 'bomb') ? 45 : 0,
+              hitstop: 0
+            });
           }
         }
-      } else if (p.kind === 'bomb' && p.blastRadius > 0) {
+      } else if ((p.kind === 'bomb' || p.kind === 'crimson_orb') && p.blastRadius > 0) {
         state.vfx?.spawnShockwave?.(p.x, p.y, p.blastRadius, '#dc4a4a', 5.2);
         if (player && dist(p.x, p.y, player.x, player.y) <= p.blastRadius + 14) {
           damagePlayer(state, p.damage || 16, p.x, p.y);
@@ -1017,6 +1545,15 @@ export function updateProjectiles(state, dt, timeSec = 0) {
       }
       state.projectiles.splice(i, 1);
       continue;
+    }
+
+    // Curved / boomerang enemy talisman steering
+    if (!p.fromPlayer && p.curveRate && p.life > (p.curveStopLife ?? 0.6)) {
+      const spd = Math.hypot(p.vx || 0, p.vy || 0) || 260;
+      const nextA = Math.atan2(p.vy || 0, p.vx || 1) + p.curveRate * safeDt;
+      p.vx = Math.cos(nextA) * spd;
+      p.vy = Math.sin(nextA) * spd;
+      p.angle = nextA;
     }
 
     // Homing steering for reflected talismans, homing petals, and ink talismans
@@ -1094,11 +1631,13 @@ export function updateProjectiles(state, dt, timeSec = 0) {
         if (p.hitIds) p.hitIds.add(enemy.id);
         damageEnemy(state, enemy, p.damage || 20, {
           isProc: true,
+          isReflected: Boolean(p.reflected),
+          shatterShields: Boolean(p.shatterShields),
           applyMark: Boolean(p.applyMark),
           angle: p.angle || 0,
           knockback: p.reflected ? 170 : 65,
           hitstop: p.reflected ? 0.032 : 0,
-          postureFlat: p.reflected ? 22 : 0
+          postureFlat: p.reflected ? (p.kind === 'crimson_orb' || p.kind === 'bomb' ? 48 : 22) : 0
         });
 
         if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, p.slowDur || 1.8);
@@ -1107,14 +1646,26 @@ export function updateProjectiles(state, dt, timeSec = 0) {
           applyPostureDamage(state, enemy, 12, 'ink_talisman');
         }
 
-        // Mirror deflect Lv.2 AoE blast & Lv.3 Iai CD refund
+        // Mirror deflect Lv.2 / reflected bomb / reflected crimson orb AoE blast & Lv.3 Iai CD refund
         if (p.reflected && p.blastRadius > 0) {
-          state.vfx?.spawnShockwave?.(p.x, p.y, p.blastRadius, '#287eb8', 4.4);
+          const isOrbOrBomb = p.kind === 'crimson_orb' || p.kind === 'bomb';
+          state.vfx?.spawnShockwave?.(p.x, p.y, p.blastRadius, isOrbOrBomb ? '#dc3d56' : '#287eb8', isOrbOrBomb ? 6.2 : 4.4);
+          if (isOrbOrBomb) {
+            state.vfx?.spawnFloatingText?.(p.x, p.y - 32, p.kind === 'crimson_orb' ? '绯珠反爆!' : '爆弹反噬!', '#c93a5a', 1.24);
+          }
           for (let j = 0; j < targets.length; j++) {
             const o = targets[j];
             if (o === enemy || o.dead) continue;
             if (dist(p.x, p.y, o.x, o.y) <= p.blastRadius + (o.radius || 22)) {
-              damageEnemy(state, o, Math.round((p.damage || 20) * 0.65), { isProc: true, hitstop: 0 });
+              damageEnemy(state, o, Math.round((p.damage || 20) * (isOrbOrBomb ? 0.95 : 0.65)), {
+                isProc: true,
+                isReflected: true,
+                ignoreArmor: isOrbOrBomb,
+                postureFlat: isOrbOrBomb ? 45 : 0,
+                knockback: isOrbOrBomb ? 250 : 0,
+                angle: angleTo(p.x, p.y, o.x, o.y),
+                hitstop: 0
+              });
             }
           }
         }
@@ -1128,6 +1679,26 @@ export function updateProjectiles(state, dt, timeSec = 0) {
           p.dead = true;
           consumed = true;
           break;
+        }
+      }
+
+      // Player / reflected projectiles can damage and destroy Shura Beacons
+      if (!consumed && Array.isArray(state.shuraBeacons)) {
+        for (let bIdx = state.shuraBeacons.length - 1; bIdx >= 0; bIdx--) {
+          const beacon = state.shuraBeacons[bIdx];
+          if (!beacon || beacon.broken || beacon.destroyed) continue;
+          if (dist(p.x, p.y, beacon.x, beacon.y) <= (p.radius || 12) + (beacon.radius || 26)) {
+            damageShuraBeacon(state, beacon, p.damage || 24, {
+              isReflected: Boolean(p.reflected),
+              angle: p.angle || 0
+            });
+            if ((p.pierce || 0) <= 0) {
+              p.dead = true;
+              consumed = true;
+              break;
+            }
+            p.pierce -= 1;
+          }
         }
       }
 

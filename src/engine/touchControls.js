@@ -1,6 +1,6 @@
 /**
  * HAKUJU: Blade of Drifting Petals
- * Multi-touch floating virtual thumbstick & combat action controls for mobile browsers
+ * Multi-touch dynamic/fixed virtual thumbstick & combat action controls for mobile browsers
  * (iOS Safari & Android Chrome, portrait & landscape).
  *
  * Completely SSR / Node-headless safe and zero external dependencies.
@@ -9,9 +9,11 @@
 import { clamp } from '../core/math.js';
 
 const STICK_MAX_RADIUS = 52;
-const STICK_FOLLOW_RADIUS = 62;
+const STICK_FOLLOW_RADIUS = 56;
 const STICK_DEADZONE = 0.12;
-const STICK_SAFE_MARGIN = 54;
+const STICK_MAX_EDGE_MARGIN = 34;
+const STICK_DEFAULT_RADIUS = 52;
+const STICK_ZONE_RATIO = 0.52;
 const BUTTON_AIM_DRAG_MIN = 18;
 const CANVAS_AIM_DRAG_MIN = 14;
 const RING_RADIUS = 28;
@@ -55,6 +57,10 @@ function createRingSvg() {
   return { svg, progress };
 }
 
+function normalizeJoystickMode(mode) {
+  return mode === 'fixed' ? 'fixed' : 'dynamic';
+}
+
 export class TouchControls {
   constructor(game, mountEl = null) {
     this.game = game || null;
@@ -65,11 +71,13 @@ export class TouchControls {
     this.iaiPressed = false;
     this.dashPressed = false;
     this.manualAimAngle = null;
+    this.joystickMode = normalizeJoystickMode(this.game?.save?.settings?.joystickMode);
 
     this._destroyed = false;
     this._mounted = false;
     this._createdRoot = false;
     this._root = null;
+    this._safeProbe = null;
     this._stickZone = null;
     this._stickBase = null;
     this._stickKnob = null;
@@ -100,10 +108,15 @@ export class TouchControls {
 
     this._dashMaxCd = 0.68;
     this._prevDashCd = 0;
+    this._orientationTimer = null;
+
+    this._safeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+    this._vvCache = { w: '', h: '', top: '', left: '' };
 
     // Visual DOM write cache to avoid redundant style mutations
     this._visCache = {
       visible: null,
+      joystickMode: null,
       iaiCharges: null,
       iaiDisabled: null,
       iaiChainReady: null,
@@ -117,6 +130,9 @@ export class TouchControls {
     }
 
     this._mount(mountEl);
+    this._syncVisualViewport();
+    this._refreshSafeInsets();
+    this._applyJoystickModeClass();
     this._bindEvents();
     this.syncVisuals(this.game?.state || null);
   }
@@ -134,7 +150,12 @@ export class TouchControls {
     root.setAttribute('aria-label', '触控操作层');
     root.innerHTML = '';
 
-    // Left floating dynamic virtual thumbstick
+    // Zero-cost probe to read resolved env(safe-area-inset-*) pixel values on iOS/Android
+    const safeProbe = document.createElement('div');
+    safeProbe.className = 'hk-touch-safe-probe';
+    safeProbe.setAttribute('aria-hidden', 'true');
+
+    // Full left-half dynamic/fixed virtual thumbstick zone
     const stickZone = document.createElement('div');
     stickZone.className = 'hk-touch-stick-zone';
     stickZone.setAttribute('aria-label', '移动摇杆');
@@ -221,10 +242,12 @@ export class TouchControls {
     actions.appendChild(iaiBtn);
     actions.appendChild(dashBtn);
 
+    root.appendChild(safeProbe);
     root.appendChild(stickZone);
     root.appendChild(actions);
 
     this._root = root;
+    this._safeProbe = safeProbe;
     this._stickZone = stickZone;
     this._stickBase = stickBase;
     this._stickKnob = stickKnob;
@@ -237,6 +260,145 @@ export class TouchControls {
     this._dashBtn = dashBtn;
     this._dashRingProgress = dashRing.progress;
     this._mounted = true;
+  }
+
+  _syncVisualViewport() {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const docStyle = document.documentElement?.style;
+    if (!docStyle) return;
+
+    const vv = window.visualViewport;
+    const rawW = vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : window.innerWidth;
+    const rawH = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : window.innerHeight;
+    const rawTop = vv && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+    const rawLeft = vv && Number.isFinite(vv.offsetLeft) ? vv.offsetLeft : 0;
+
+    const w = `${Math.max(1, Math.round(rawW))}px`;
+    const h = `${Math.max(1, Math.round(rawH))}px`;
+    const top = `${Math.round(rawTop)}px`;
+    const left = `${Math.round(rawLeft)}px`;
+
+    if (this._vvCache.w !== w) {
+      this._vvCache.w = w;
+      docStyle.setProperty('--vv-w', w);
+    }
+    if (this._vvCache.h !== h) {
+      this._vvCache.h = h;
+      docStyle.setProperty('--vv-h', h);
+    }
+    if (this._vvCache.top !== top) {
+      this._vvCache.top = top;
+      docStyle.setProperty('--vv-top', top);
+    }
+    if (this._vvCache.left !== left) {
+      this._vvCache.left = left;
+      docStyle.setProperty('--vv-left', left);
+    }
+  }
+
+  _refreshSafeInsets() {
+    if (
+      !this._safeProbe ||
+      typeof window === 'undefined' ||
+      typeof window.getComputedStyle !== 'function'
+    ) {
+      this._safeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+      return this._safeInsets;
+    }
+    try {
+      const cs = window.getComputedStyle(this._safeProbe);
+      this._safeInsets = {
+        top: Math.max(0, parseFloat(cs.paddingTop) || 0),
+        right: Math.max(0, parseFloat(cs.paddingRight) || 0),
+        bottom: Math.max(0, parseFloat(cs.paddingBottom) || 0),
+        left: Math.max(0, parseFloat(cs.paddingLeft) || 0)
+      };
+    } catch (_err) {
+      this._safeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+    }
+    return this._safeInsets;
+  }
+
+  _getStickRadius() {
+    if (this._stickBase && this._stickBase.offsetWidth > 0) {
+      return this._stickBase.offsetWidth * 0.5;
+    }
+    return STICK_DEFAULT_RADIUS;
+  }
+
+  _applyJoystickModeClass() {
+    if (!this._root) return;
+    if (this._visCache.joystickMode === this.joystickMode) return;
+    this._visCache.joystickMode = this.joystickMode;
+    this._root.classList.toggle('is-fixed-stick', this.joystickMode === 'fixed');
+    this._root.setAttribute('data-joystick-mode', this.joystickMode);
+  }
+
+  setJoystickMode(mode) {
+    const next = normalizeJoystickMode(mode);
+    if (this.joystickMode === next) {
+      this._applyJoystickModeClass();
+      return;
+    }
+    this.joystickMode = next;
+    this._applyJoystickModeClass();
+
+    if (!this._mounted) return;
+    if (this._stickPointerId !== null && this._stickBase && this._stickZone) {
+      if (next === 'fixed') {
+        this._clearStickBasePosition();
+        const rect = this._stickBase.getBoundingClientRect();
+        this._stickCenterX = rect.left + rect.width * 0.5;
+        this._stickCenterY = rect.top + rect.height * 0.5;
+      } else {
+        const zoneRect = this._stickZone.getBoundingClientRect();
+        const center = this._clampStickCenter(this._stickCenterX, this._stickCenterY, zoneRect);
+        this._stickCenterX = center.x;
+        this._stickCenterY = center.y;
+        this._positionStickBase(center.x, center.y, zoneRect);
+      }
+    } else {
+      this._clearStickBasePosition();
+    }
+  }
+
+  onViewportResize() {
+    if (!this._mounted || this._destroyed) return;
+    this._syncVisualViewport();
+    this._refreshSafeInsets();
+
+    if (this._stickPointerId !== null && this._stickZone && this._stickBase) {
+      const zoneRect = this._stickZone.getBoundingClientRect();
+      if (this.joystickMode === 'fixed') {
+        this._clearStickBasePosition();
+        const baseRect = this._stickBase.getBoundingClientRect();
+        this._stickCenterX = baseRect.left + baseRect.width * 0.5;
+        this._stickCenterY = baseRect.top + baseRect.height * 0.5;
+      } else {
+        const center = this._clampStickCenter(this._stickCenterX, this._stickCenterY, zoneRect);
+        this._stickCenterX = center.x;
+        this._stickCenterY = center.y;
+        this._positionStickBase(center.x, center.y, zoneRect);
+      }
+    }
+
+    if (this._slashPointers.size > 0 && this._slashBtn) {
+      const rect = this._slashBtn.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      for (const info of this._slashPointers.values()) {
+        info.cx = cx;
+        info.cy = cy;
+      }
+    }
+
+    if (this._iaiPointerId !== null && this._iaiBtn) {
+      const rect = this._iaiBtn.getBoundingClientRect();
+      this._iaiCenter = {
+        cx: rect.left + rect.width * 0.5,
+        cy: rect.top + rect.height * 0.5
+      };
+    }
   }
 
   _notifyTouchUsed(e) {
@@ -280,16 +442,18 @@ export class TouchControls {
       return;
     }
     el.classList.add('is-aiming');
-    el.style.transform = `rotate(${angle.toFixed(4)}rad)`;
+    // CSS triangle points up (-PI/2), so offset by +PI/2 to match atan2(dy, dx)
+    el.style.transform = `rotate(${(angle + Math.PI * 0.5).toFixed(4)}rad)`;
   }
 
   _clampStickCenter(clientX, clientY, zoneRect) {
-    const padX = Math.min(STICK_SAFE_MARGIN, Math.max(20, zoneRect.width * 0.25));
-    const padY = Math.min(STICK_SAFE_MARGIN, Math.max(20, zoneRect.height * 0.22));
-    const minX = zoneRect.left + padX;
-    const maxX = zoneRect.right - padX;
-    const minY = zoneRect.top + padY;
-    const maxY = zoneRect.bottom - padY;
+    const stickRadius = this._getStickRadius();
+    const edgeMargin = Math.min(stickRadius * 0.65, STICK_MAX_EDGE_MARGIN);
+    const insets = this._safeInsets;
+    const minX = zoneRect.left + edgeMargin + insets.left;
+    const maxX = zoneRect.right - edgeMargin;
+    const minY = zoneRect.top + edgeMargin + insets.top;
+    const maxY = zoneRect.bottom - edgeMargin - insets.bottom;
     return {
       x: clamp(clientX, minX, Math.max(minX, maxX)),
       y: clamp(clientY, minY, Math.max(minY, maxY))
@@ -304,18 +468,27 @@ export class TouchControls {
     this._stickBase.style.top = `${localY.toFixed(1)}px`;
     this._stickBase.style.right = 'auto';
     this._stickBase.style.bottom = 'auto';
-    this._stickBase.style.transform = 'translate(-50%, -50%)';
+    this._stickBase.style.transform = 'translate3d(-50%, -50%, 0)';
+  }
+
+  _clearStickBasePosition() {
+    if (!this._stickBase) return;
+    this._stickBase.style.left = '';
+    this._stickBase.style.top = '';
+    this._stickBase.style.right = '';
+    this._stickBase.style.bottom = '';
+    this._stickBase.style.transform = '';
   }
 
   _updateStickFromPointer(clientX, clientY) {
     if (!this._stickZone || !this._stickBase || !this._stickKnob) return;
-    const zoneRect = this._stickZone.getBoundingClientRect();
     let dx = clientX - this._stickCenterX;
     let dy = clientY - this._stickCenterY;
     let d = Math.hypot(dx, dy);
 
-    // Floating follow behavior when thumb pulls past STICK_FOLLOW_RADIUS (like Hades / Dead Cells)
-    if (d > STICK_FOLLOW_RADIUS) {
+    // Floating follow behavior in dynamic mode when thumb pulls past STICK_FOLLOW_RADIUS
+    if (this.joystickMode === 'dynamic' && d > STICK_FOLLOW_RADIUS) {
+      const zoneRect = this._stickZone.getBoundingClientRect();
       const pull = d - STICK_FOLLOW_RADIUS;
       const nx = dx / d;
       const ny = dy / d;
@@ -357,11 +530,7 @@ export class TouchControls {
     this.moveY = 0;
     if (this._stickBase) {
       this._stickBase.classList.remove('is-active');
-      this._stickBase.style.left = '';
-      this._stickBase.style.top = '';
-      this._stickBase.style.right = '';
-      this._stickBase.style.bottom = '';
-      this._stickBase.style.transform = '';
+      this._clearStickBasePosition();
     }
     if (this._stickZone) {
       this._stickZone.classList.remove('is-active');
@@ -376,8 +545,39 @@ export class TouchControls {
 
     this._onContextMenu = (e) => e.preventDefault();
 
+    // Prevent iOS Safari double-tap zoom, pinch zoom, and rubber-band scrolling on touch controls
+    this._onRootTouchGuard = (e) => {
+      if (this._isGameplayTouchActive() && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    this._onGestureGuard = (e) => {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    this._onViewportResize = () => {
+      this.onViewportResize();
+    };
+
+    this._onOrientationChange = () => {
+      this.onViewportResize();
+      if (typeof window !== 'undefined') {
+        if (this._orientationTimer !== null) {
+          window.clearTimeout(this._orientationTimer);
+        }
+        this._orientationTimer = window.setTimeout(() => {
+          this._orientationTimer = null;
+          this.onViewportResize();
+        }, 120);
+      }
+    };
+
     this._onStickDown = (e) => {
       if (!this._isGameplayTouchActive()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (this._stickPointerId !== null) return;
       e.preventDefault();
       this._notifyTouchUsed(e);
@@ -386,17 +586,24 @@ export class TouchControls {
       try {
         this._stickZone.setPointerCapture(e.pointerId);
       } catch (_err) {
-        // Safe fallback if browser rejects pointer capture
+        // Safe fallback if browser rejects pointer capture; window listeners still track pointerId
       }
-
-      const zoneRect = this._stickZone.getBoundingClientRect();
-      const center = this._clampStickCenter(e.clientX, e.clientY, zoneRect);
-      this._stickCenterX = center.x;
-      this._stickCenterY = center.y;
 
       this._stickZone.classList.add('is-active');
       this._stickBase.classList.add('is-active');
-      this._positionStickBase(center.x, center.y, zoneRect);
+
+      if (this.joystickMode === 'fixed') {
+        this._clearStickBasePosition();
+        const baseRect = this._stickBase.getBoundingClientRect();
+        this._stickCenterX = baseRect.left + baseRect.width * 0.5;
+        this._stickCenterY = baseRect.top + baseRect.height * 0.5;
+      } else {
+        const zoneRect = this._stickZone.getBoundingClientRect();
+        const center = this._clampStickCenter(e.clientX, e.clientY, zoneRect);
+        this._stickCenterX = center.x;
+        this._stickCenterY = center.y;
+        this._positionStickBase(center.x, center.y, zoneRect);
+      }
       this._updateStickFromPointer(e.clientX, e.clientY);
     };
 
@@ -413,13 +620,14 @@ export class TouchControls {
 
     this._onSlashDown = (e) => {
       if (!this._isGameplayTouchActive()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       this._notifyTouchUsed(e);
 
       try {
         this._slashBtn.setPointerCapture(e.pointerId);
       } catch (_err) {
-        // Ignore
+        // Ignore; window listeners still track pointerId
       }
 
       const rect = this._slashBtn.getBoundingClientRect();
@@ -472,6 +680,7 @@ export class TouchControls {
 
     this._onIaiDown = (e) => {
       if (!this._isGameplayTouchActive()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       this._notifyTouchUsed(e);
 
@@ -480,7 +689,7 @@ export class TouchControls {
         try {
           this._iaiBtn.setPointerCapture(e.pointerId);
         } catch (_err) {
-          // Ignore
+          // Ignore; window listeners still track pointerId
         }
       }
 
@@ -530,6 +739,7 @@ export class TouchControls {
 
     this._onDashDown = (e) => {
       if (!this._isGameplayTouchActive()) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.preventDefault();
       this._notifyTouchUsed(e);
 
@@ -538,7 +748,7 @@ export class TouchControls {
         try {
           this._dashBtn.setPointerCapture(e.pointerId);
         } catch (_err) {
-          // Ignore
+          // Ignore; window listeners still track pointerId
         }
       }
 
@@ -562,7 +772,8 @@ export class TouchControls {
       if (this._canvasAimPointerId !== null) return;
       this._notifyTouchUsed(e);
       const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-      if (e.clientX < vw * 0.45) return;
+      const splitX = this._stickZone ? this._stickZone.getBoundingClientRect().right : vw * STICK_ZONE_RATIO;
+      if (e.clientX < splitX) return;
       this._canvasAimPointerId = e.pointerId;
       this._canvasAimStartX = e.clientX;
       this._canvasAimStartY = e.clientY;
@@ -617,18 +828,15 @@ export class TouchControls {
     };
 
     this._root.addEventListener('contextmenu', this._onContextMenu);
+    this._root.addEventListener('touchstart', this._onRootTouchGuard, { passive: false });
+    this._root.addEventListener('touchmove', this._onRootTouchGuard, { passive: false });
+    this._root.addEventListener('touchend', this._onRootTouchGuard, { passive: false });
 
+    // Rely strictly on window pointerup/pointercancel/blur/visibilitychange (never lostpointercapture)
     this._stickZone.addEventListener('pointerdown', this._onStickDown);
-    this._stickZone.addEventListener('lostpointercapture', this._onStickUp);
-
     this._slashBtn.addEventListener('pointerdown', this._onSlashDown);
-    this._slashBtn.addEventListener('lostpointercapture', this._onSlashUp);
-
     this._iaiBtn.addEventListener('pointerdown', this._onIaiDown);
-    this._iaiBtn.addEventListener('lostpointercapture', this._onIaiUp);
-
     this._dashBtn.addEventListener('pointerdown', this._onDashDown);
-    this._dashBtn.addEventListener('lostpointercapture', this._onDashUp);
 
     if (this.game?.canvas) {
       this.game.canvas.addEventListener('pointerdown', this._onCanvasPointerDown);
@@ -639,8 +847,16 @@ export class TouchControls {
       window.addEventListener('pointerup', this._onWindowPointerUp);
       window.addEventListener('pointercancel', this._onWindowPointerUp);
       window.addEventListener('blur', this._onWindowBlur);
+      window.addEventListener('resize', this._onViewportResize);
+      window.addEventListener('orientationchange', this._onOrientationChange);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', this._onViewportResize);
+        window.visualViewport.addEventListener('scroll', this._onViewportResize);
+      }
     }
     document.addEventListener('visibilitychange', this._onVisibilityChange);
+    document.addEventListener('gesturestart', this._onGestureGuard, { passive: false });
+    document.addEventListener('gesturechange', this._onGestureGuard, { passive: false });
   }
 
   consumeEdgeTriggers() {
@@ -662,11 +878,19 @@ export class TouchControls {
   syncVisuals(state) {
     if (!this._mounted || this._destroyed || !this._root) return;
 
+    const configuredMode = normalizeJoystickMode(this.game?.save?.settings?.joystickMode);
+    if (configuredMode !== this.joystickMode) {
+      this.setJoystickMode(configuredMode);
+    }
+
     const visible = Boolean(this.game && this.game.phase === 'playing' && this.game.isTouchModeActive?.());
     if (this._visCache.visible !== visible) {
       this._visCache.visible = visible;
       this._root.classList.toggle('is-visible', visible);
-      if (!visible) {
+      if (visible) {
+        this._syncVisualViewport();
+        this._refreshSafeInsets();
+      } else {
         this.reset();
       }
     }
@@ -756,22 +980,23 @@ export class TouchControls {
     this._destroyed = true;
     this.reset();
 
+    if (typeof window !== 'undefined' && this._orientationTimer !== null) {
+      window.clearTimeout(this._orientationTimer);
+      this._orientationTimer = null;
+    }
+
     if (!this._mounted) return;
     this._mounted = false;
 
     this._root?.removeEventListener('contextmenu', this._onContextMenu);
+    this._root?.removeEventListener('touchstart', this._onRootTouchGuard);
+    this._root?.removeEventListener('touchmove', this._onRootTouchGuard);
+    this._root?.removeEventListener('touchend', this._onRootTouchGuard);
 
     this._stickZone?.removeEventListener('pointerdown', this._onStickDown);
-    this._stickZone?.removeEventListener('lostpointercapture', this._onStickUp);
-
     this._slashBtn?.removeEventListener('pointerdown', this._onSlashDown);
-    this._slashBtn?.removeEventListener('lostpointercapture', this._onSlashUp);
-
     this._iaiBtn?.removeEventListener('pointerdown', this._onIaiDown);
-    this._iaiBtn?.removeEventListener('lostpointercapture', this._onIaiUp);
-
     this._dashBtn?.removeEventListener('pointerdown', this._onDashDown);
-    this._dashBtn?.removeEventListener('lostpointercapture', this._onDashUp);
 
     if (this.game?.canvas) {
       this.game.canvas.removeEventListener('pointerdown', this._onCanvasPointerDown);
@@ -781,13 +1006,22 @@ export class TouchControls {
       window.removeEventListener('pointerup', this._onWindowPointerUp);
       window.removeEventListener('pointercancel', this._onWindowPointerUp);
       window.removeEventListener('blur', this._onWindowBlur);
+      window.removeEventListener('resize', this._onViewportResize);
+      window.removeEventListener('orientationchange', this._onOrientationChange);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', this._onViewportResize);
+        window.visualViewport.removeEventListener('scroll', this._onViewportResize);
+      }
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._onVisibilityChange);
+      document.removeEventListener('gesturestart', this._onGestureGuard);
+      document.removeEventListener('gesturechange', this._onGestureGuard);
     }
 
     if (this._root) {
-      this._root.classList.remove('is-visible');
+      this._root.classList.remove('is-visible', 'is-fixed-stick');
+      this._root.removeAttribute('data-joystick-mode');
       if (this._createdRoot && this._root.parentNode) {
         this._root.parentNode.removeChild(this._root);
       } else {

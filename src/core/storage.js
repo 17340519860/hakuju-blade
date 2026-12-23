@@ -120,7 +120,8 @@ function createDefaultSave() {
       bestCombo: 0,
       totalKills: 0,
       totalParries: 0,
-      bestShuraDepth: 0
+      bestShuraDepth: 0,
+      bestShuraFloor: 0
     },
     settings: {
       muted: false,
@@ -129,6 +130,7 @@ function createDefaultSave() {
       screenShake: 1.0,
       showHints: true,
       touchControlsMode: 'auto',
+      joystickMode: 'dynamic',
       keybindPreset: 'modern'
     }
   };
@@ -189,6 +191,7 @@ function sanitizeSave(raw) {
     base.stats.totalKills = toSafeInt(raw.stats.totalKills, 0, 0);
     base.stats.totalParries = toSafeInt(raw.stats.totalParries, 0, 0);
     base.stats.bestShuraDepth = toSafeInt(raw.stats.bestShuraDepth, 0, 0);
+    base.stats.bestShuraFloor = toSafeInt(raw.stats.bestShuraFloor, 0, 0);
   }
 
   if (raw.settings && typeof raw.settings === 'object') {
@@ -199,6 +202,8 @@ function sanitizeSave(raw) {
     base.settings.showHints = raw.settings.showHints !== false;
     const tcm = raw.settings.touchControlsMode;
     base.settings.touchControlsMode = (tcm === 'on' || tcm === 'off' || tcm === 'auto') ? tcm : 'auto';
+    const jm = raw.settings.joystickMode;
+    base.settings.joystickMode = (jm === 'fixed' || jm === 'dynamic') ? jm : 'dynamic';
     const kp = raw.settings.keybindPreset;
     base.settings.keybindPreset = (kp === 'modern' || kp === 'classic') ? kp : 'modern';
   }

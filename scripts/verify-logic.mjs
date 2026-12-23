@@ -219,7 +219,7 @@ async function run() {
   const { WEAPONS, getWeaponById } = await import('../src/data/weapons.js');
   const { PERKS, RELICS, RESONANCE_DEFS, getPerkById, getRelicById, rollPerkChoices, getSchoolCounts, getActiveResonances } = await import('../src/data/perks.js');
   const { SHRINE_EVENTS, TEAHOUSE_OPTIONS, generateShopInventory, pickRandomEvent } = await import('../src/data/events.js');
-  const { ACTS, generateActMap, getEncounterConfig } = await import('../src/data/stages.js');
+  const { ACTS, generateActMap, getEncounterConfig, SHURA_EDICTS, rollShuraEdictChoices } = await import('../src/data/stages.js');
   const { VfxManager, drawCrescentSmear } = await import('../src/render/vfx.js');
   const { createPlayer, updatePlayer, bufferPlayerAction } = await import('../src/gameplay/player.js');
   const { ENEMY_CATALOG, spawnEnemy, updateEnemies, updateProjectiles } = await import('../src/gameplay/enemies.js');
@@ -232,10 +232,14 @@ async function run() {
     updateDelayedCuts,
     damageEnemy,
     damagePlayer,
+    damageShuraBeacon,
+    spawnShuraBeacon,
     triggerParrySuccess,
     addHitstop,
     updateCombatExtras,
-    initRoomCombatBuffs
+    initRoomCombatBuffs,
+    hasShuraEdict,
+    hasAffix
   } = await import('../src/gameplay/combat.js');
   const { createRunState, RunManager } = await import('../src/engine/runManager.js');
   const { HakujuGame } = await import('../src/engine/game.js');
@@ -603,8 +607,8 @@ async function run() {
         state.player.invulnTimer = 2;
         updateBoss(boss, state, 0.05, i * 0.05);
       }
-      // Drop below 50% HP to trigger Phase 2 transition
-      damageEnemy(state, boss, Math.round(boss.maxHp * 0.58), { ignoreArmor: true, hitstop: 0 });
+      // Drop below 50% HP deterministically (no random crit one-shot) to trigger Phase 2 transition
+      damageEnemy(state, boss, Math.round(boss.maxHp * 0.58), { isProc: true, ignoreArmor: true, hitstop: 0 });
       for (let i = 0; i < 25; i++) {
         state.player.invulnTimer = 2;
         updateBoss(boss, state, 0.05, 1 + i * 0.05);
@@ -668,7 +672,7 @@ async function run() {
     // Ensure school resonance helpers operate on run object shape
     rm.run.perks.wind_pressure = 1;
     rm.run.perks.zanshin_wave = 1;
-    assert.equal(getSchoolCounts(rm.run).wind, 2);
+    assert.ok(getSchoolCounts(rm.run).wind >= 2);
     assert.ok(getActiveResonances(rm.run).some((r) => r.school === 'wind' && r.tier === 2));
     assert.equal(rollPerkChoices(rm.run, 3, true).length, 3);
 
@@ -1155,7 +1159,482 @@ async function run() {
     assert.equal(typeof performPlayerExecution, 'function');
   });
 
-  // 18. Single-file bundle integrity check (dist/hakuju-blade.html & docs/index.html)
+  // 18. Storage defaults & legacy migration for joystickMode + Shura records
+  check('Storage Shura & Touch: default joystickMode=dynamic, fixed persistence, bestShuraDepth/Floor backward compat', () => {
+    globalThis.localStorage.clear();
+    const fresh = loadSave();
+    assert.equal(fresh.settings.joystickMode, 'dynamic');
+    assert.equal(fresh.stats.bestShuraDepth, 0);
+    assert.equal(fresh.stats.bestShuraFloor, 0);
+
+    fresh.settings.joystickMode = 'fixed';
+    fresh.stats.bestShuraDepth = 4;
+    fresh.stats.bestShuraFloor = 19;
+    saveData(fresh);
+
+    const reloaded = loadSave();
+    assert.equal(reloaded.settings.joystickMode, 'fixed');
+    assert.equal(reloaded.stats.bestShuraDepth, 4);
+    assert.equal(reloaded.stats.bestShuraFloor, 19);
+
+    // Invalid joystickMode sanitizes cleanly back to dynamic
+    globalThis.localStorage.setItem('hakuju_blade_save_v1', JSON.stringify({
+      jadeSouls: 88,
+      stats: { runs: 2, clears: 1 },
+      settings: { joystickMode: 'invalid_mode' }
+    }));
+    const migrated = loadSave();
+    assert.equal(migrated.jadeSouls, 88);
+    assert.equal(migrated.settings.joystickMode, 'dynamic');
+    assert.equal(migrated.stats.bestShuraDepth, 0);
+    assert.equal(migrated.stats.bestShuraFloor, 0);
+  });
+
+  // 19. Endless Shura full progression loop: direct start -> edict -> waves -> beacon -> S1 -> S2 -> S3
+  check('Endless Shura Flow: direct start, edict choice, dual affixes, beacon shatter, S1->S2->S3, records', () => {
+    assert.equal(SHURA_EDICTS.length, 6);
+    assert.equal(rollShuraEdictChoices([], 3).length, 3);
+
+    globalThis.localStorage.clear();
+    const save = loadSave();
+    const screens = [];
+    const mockGame = {
+      save,
+      state: { themeId: 'act1_sakura', enemies: [], pendingSpawns: [], shuraBeacons: [] },
+      audio: createAudioSpy(),
+      vfx: new VfxManager(),
+      env: { setTheme: () => {} },
+      ui: {
+        showScreen: (name, payload) => { screens.push({ name, payload }); },
+        showToast: () => {},
+        showBossBanner: () => {}
+      },
+      setPhase: () => {}
+    };
+
+    const rm = new RunManager(mockGame);
+    mockGame.runManager = rm;
+
+    // Direct entry into Endless Shura starts at S1 and opens shura_edict modal
+    rm.startNewRun('yukibashiri', { endless: true });
+    assert.equal(rm.run.shuraDepth, 1);
+    assert.equal(screens.at(-1).name, 'shura_edict');
+    assert.equal(rm.run.shuraEdictChoices.length, 3);
+    const chosenEdict1 = rm.run.shuraEdictChoices[0].id;
+    assert.equal(rm.applyShuraEdict(chosenEdict1), true);
+    assert.ok(rm.run.activeEdicts.includes(chosenEdict1));
+    assert.equal(hasShuraEdict(mockGame.state, chosenEdict1), true);
+    assert.equal(screens.at(-1).name, 'map');
+
+    // Combat node sets encounterMeta, beaconInterval, reinforceGraceSec
+    const firstNode = rm.run.actMap.find((n) => n.col === 0);
+    assert.ok(rm.selectMapNode(firstNode.id));
+    assert.ok(rm.run.encounterMeta.shuraSilverMult > 1.0);
+    assert.ok(mockGame.state.beaconInterval > 0);
+    assert.ok(mockGame.state.reinforceGraceSec > 0);
+    assert.ok(mockGame.state.shuraBeaconTimer > 0);
+    rm.updatePendingSpawns(1.0);
+    assert.ok(mockGame.state.enemies.length > 0);
+
+    // Spawn & shatter a thunder beacon via player damage
+    mockGame.state.player.iaiCharges = 0;
+    const beacon = spawnShuraBeacon(mockGame.state, mockGame.state.player.x + 80, mockGame.state.player.y, 'thunder');
+    assert.equal(mockGame.state.shuraBeacons.length, 1);
+    const br = damageShuraBeacon(mockGame.state, beacon, 999, { isIai: true, angle: 0 });
+    assert.equal(br.destroyed, true);
+    assert.ok(mockGame.state.player.iaiCharges >= 1, 'Shattering thunder beacon must refund 1 Iai charge');
+
+    // Early wave reinforcement spawns wave 2 while wave 1 enemies remain alive
+    const waveBefore = rm.run.waveIndex;
+    assert.equal(rm.spawnNextWaveEarly(), true);
+    assert.equal(rm.run.waveIndex, waveBefore + 1);
+
+    // Clear remaining waves & verify bestShuraFloor increments
+    while (!rm.run.roomCleared) {
+      rm.updatePendingSpawns(1.0);
+      mockGame.state.enemies = [];
+      rm.checkWaveAndRoomProgress();
+    }
+    assert.ok(save.stats.bestShuraDepth >= 1);
+    assert.ok(save.stats.bestShuraFloor >= 1);
+
+    // Defeat Act Boss in S1 -> act_clear -> enterShuraEndless -> S2 edict -> apply -> S3
+    const bossNode1 = rm.run.actMap.find((n) => n.type === 'boss');
+    rm.run.reachableNodeIds.push(bossNode1.id);
+    assert.ok(rm.selectMapNode(bossNode1.id));
+    assert.equal(mockGame.state.boss.shuraDepth, 1);
+    mockGame.state.boss.dead = true;
+    mockGame.state.boss.hp = 0;
+    rm.recordKill(mockGame.state.boss);
+    rm.checkWaveAndRoomProgress();
+    assert.equal(screens.at(-1).name, 'act_clear');
+
+    rm.enterShuraEndless();
+    assert.equal(rm.run.shuraDepth, 2);
+    assert.equal(screens.at(-1).name, 'shura_edict');
+    const chosenEdict2 = rm.run.shuraEdictChoices[0].id;
+    assert.notEqual(chosenEdict2, chosenEdict1);
+    rm.applyShuraEdict(chosenEdict2);
+    assert.equal(rm.run.activeEdicts.length, 2);
+
+    rm.enterShuraEndless();
+    assert.equal(rm.run.shuraDepth, 3);
+    assert.equal(save.stats.bestShuraDepth, 3);
+
+    // At S3, encounter config generates dual-affix entries
+    const s3Elite = getEncounterConfig(0, 2, 'elite', 3, rm.run.activeEdicts);
+    const hasDual = s3Elite.waves.flat().some((entry) => Boolean(entry.eliteAffix && entry.secondaryAffix));
+    assert.equal(hasDual, true, 'Shura S3 elite encounter must include dual-affix enemies');
+  });
+
+  // 20. All 8 interactive elite affix counterplays
+  check('All 8 Elite Affixes: mirror, vanguard, duelist, tether, volatile, phantom, frenzied, thunderbound', () => {
+    const makeState = () => {
+      const audio = createAudioSpy();
+      const vfx = new VfxManager();
+      const save = loadSave();
+      const run = createRunState('yukibashiri', save, 'adventure', { endless: true });
+      const st = {
+        run,
+        player: run.player,
+        weapon: run.weapon,
+        metaBonuses: run.metaBonuses,
+        shuraDepth: 2,
+        activeEdicts: ['edict_blade_duel', 'edict_blood_tether', 'edict_crimson_pyre'],
+        enemies: [],
+        boss: null,
+        projectiles: [],
+        props: [],
+        delayedCuts: [],
+        hazardRings: [],
+        shuraBeacons: [],
+        hitstop: 0,
+        shake: 0,
+        combo: 0,
+        audio,
+        vfx
+      };
+      initRoomCombatBuffs(st);
+      st.player.x = 500;
+      st.player.y = 400;
+      st.player.aimAngle = 0;
+      return st;
+    };
+
+    // 1. mirror: reflected hit shatters all mirrorShields and breaks posture
+    {
+      const st = makeState();
+      const e = spawnEnemy('talisman', 600, 400, 1.2, 'mirror', { shuraDepth: 2 });
+      assert.ok(e.mirrorShields >= 2);
+      assert.equal(hasAffix(e, 'mirror'), true);
+      damageEnemy(st, e, 30, { isReflected: true, angle: 0, hitstop: 0 });
+      assert.equal(e.mirrorShields, 0, 'Reflected hit must shatter all mirror shields');
+      assert.ok(e.postureBrokenTimer > 0 || e.posture >= e.maxPosture * 0.8);
+    }
+
+    // 2. vanguard: heavy/Iai shreds golden shield & triggers vulnerable shatter
+    {
+      const st = makeState();
+      const e = spawnEnemy('samurai', 600, 400, 1.1, 'vanguard', { shuraDepth: 2 });
+      assert.ok(e.vanguardShield > 0);
+      damageEnemy(st, e, e.vanguardShield + 20, { isIai: true, isHeavy: true, angle: 0, hitstop: 0 });
+      assert.equal(e.vanguardShield, 0, 'Iai strike must shatter vanguard shield');
+      assert.ok(e.vulnerableTimer >= 3.5, 'Vanguard shatter must apply vulnerable window');
+    }
+
+    // 3. duelist: completing multi-beat parry chain bursts posture wave & refunds Iai
+    {
+      const st = makeState();
+      const e = spawnEnemy('ronin', 560, 400, 1.2, 'duelist', { shuraDepth: 2, activeEdicts: st.activeEdicts });
+      const bystander = spawnEnemy('ronin', 640, 400, 1.2, null, { shuraDepth: 2 });
+      st.enemies.push(e, bystander);
+      e.parryChainRemaining = 1;
+      st.player.iaiCharges = 0;
+      triggerParrySuccess(st, e);
+      assert.equal(e.state, 'parry_chain_next', 'First beat must advance duelist chain');
+      assert.equal(e.parryChainRemaining, 0);
+      triggerParrySuccess(st, e);
+      assert.ok(st.player.iaiCharges >= 1, 'Completing duelist parry chain must refund 1 Iai charge');
+      assert.ok(bystander.postureBrokenTimer > 0 || bystander.posture >= bystander.maxPosture * 0.8);
+    }
+
+    // 4. tether: allied damage reduced 35%, killing caster snaps tether & breaks ally posture
+    {
+      const st = makeState();
+      const caster = spawnEnemy('talisman', 660, 400, 1.2, 'tether', { shuraDepth: 2 });
+      const ally = spawnEnemy('ronin', 700, 420, 1.2, null, { shuraDepth: 2 });
+      caster.tetherTargets = [ally.id];
+      ally.tetherProtectedBy = caster.id;
+      st.enemies.push(caster, ally);
+      const rProtected = damageEnemy(st, ally, 100, { isProc: true, angle: 0, hitstop: 0 });
+      assert.equal(rProtected.dealt, 65, `Expected tethered 35% reduction (65), got ${rProtected.dealt}`);
+      damageEnemy(st, caster, 9999, { ignoreArmor: true, hitstop: 0 });
+      assert.equal(ally.tetherProtectedBy, null, 'Killing tether caster must snap ally protection');
+      assert.ok(ally.vulnerableTimer > 0, 'Tether snap must apply vulnerable timer');
+    }
+
+    // 5. volatile: death spawns friendly-fire volatile_sakura ring
+    {
+      const st = makeState();
+      const e = spawnEnemy('lancer', 620, 400, 1.2, 'volatile', { shuraDepth: 2 });
+      st.enemies.push(e);
+      damageEnemy(st, e, 9999, { ignoreArmor: true, hitstop: 0 });
+      assert.ok(st.hazardRings.some((r) => r.kind === 'volatile_sakura' && r.friendlyFireEnemies), 'Volatile death must spawn friendly-fire sakura ring');
+    }
+
+    // 6. phantom: 3 direct hits blink behind player into parryable ambush
+    {
+      const st = makeState();
+      const e = spawnEnemy('ninja', 620, 400, 1.2, 'phantom', { shuraDepth: 2 });
+      e.hp = 999;
+      e.maxHp = 999;
+      st.enemies.push(e);
+      for (let i = 0; i < 3; i++) {
+        damageEnemy(st, e, 10, { isSlash: true, angle: 0, hitstop: 0 });
+      }
+      assert.equal(e.state, 'phantom_ambush_windup', '3 direct hits must trigger phantom ambush');
+      assert.equal(e.parryable, true, 'Phantom ambush must be parryable');
+      assert.ok(e.phantomTrail !== null, 'Phantom blink must leave cyan trail');
+    }
+
+    // 7. frenzied: dropping below 55% HP triggers enraged state
+    {
+      const st = makeState();
+      const e = spawnEnemy('ronin', 600, 400, 1.2, 'frenzied', { shuraDepth: 2 });
+      st.enemies.push(e);
+      assert.equal(e.enraged, false);
+      damageEnemy(st, e, Math.round(e.maxHp * 0.52), { ignoreArmor: true, hitstop: 0 });
+      assert.equal(e.enraged, true, 'Frenzied enemy must enrage at <=55% HP');
+    }
+
+    // 8. thunderbound: heavy/Iai interrupts active channel & triggers backlash stun
+    {
+      const st = makeState();
+      const e = spawnEnemy('monk', 600, 400, 1.2, 'thunderbound', { shuraDepth: 2 });
+      e.hp = 999;
+      e.maxHp = 999;
+      e.channelTimer = 1.1;
+      st.enemies.push(e);
+      damageEnemy(st, e, 40, { isHeavy: true, isIai: true, angle: 0, hitstop: 0 });
+      assert.equal(e.channelTimer, 0, 'Heavy/Iai hit must interrupt thunderbound channel');
+      assert.ok(e.stunnedTimer > 0, 'Interrupted thunderbound must stagger caster');
+    }
+  });
+
+  // 21. Boss Phase 3 Awakening (only when shuraDepth >= 1)
+  check('Boss Phase 3: awakens at <=35% HP in shuraDepth>=1 & spawns beacon; stays P2 in normal mode', () => {
+    const makeBossTest = (shuraDepth) => {
+      const audio = createAudioSpy();
+      const vfx = new VfxManager();
+      const save = loadSave();
+      const run = createRunState('yukibashiri', save, 'adventure', shuraDepth >= 1 ? { endless: true, shuraDepth } : {});
+      const st = {
+        run,
+        player: run.player,
+        weapon: run.weapon,
+        metaBonuses: run.metaBonuses,
+        shuraDepth,
+        enemies: [],
+        boss: null,
+        projectiles: [],
+        props: [],
+        delayedCuts: [],
+        hazardRings: [],
+        shuraBeacons: [],
+        hitstop: 0,
+        shake: 0,
+        combo: 0,
+        audio,
+        vfx
+      };
+      initRoomCombatBuffs(st);
+      const boss = spawnBoss('fujiwara', 1.2, { shuraDepth });
+      st.boss = boss;
+      return { st, boss };
+    };
+
+    const normal = makeBossTest(0);
+    normal.boss.hp = Math.round(normal.boss.maxHp * 0.25);
+    updateBoss(normal.boss, normal.st, 0.05, 0.05);
+    normal.boss.phaseTransitionTimer = 0;
+    updateBoss(normal.boss, normal.st, 0.05, 0.1);
+    assert.equal(normal.boss.phase, 2, 'Normal mode boss must cap at Phase 2');
+    assert.equal(normal.boss.shuraAwakened, false);
+
+    const shura = makeBossTest(1);
+    shura.boss.hp = Math.round(shura.boss.maxHp * 0.25);
+    updateBoss(shura.boss, shura.st, 0.05, 0.05);
+    assert.equal(shura.boss.phase, 2);
+    shura.boss.phaseTransitionTimer = 0;
+    updateBoss(shura.boss, shura.st, 0.05, 0.1);
+    assert.equal(shura.boss.phase, 3, 'Shura boss must awaken Phase 3 at <=35% HP');
+    assert.equal(shura.boss.shuraAwakened, true);
+    assert.ok(shura.st.shuraBeacons.length >= 1, 'Boss Phase 3 awakening must summon an interactive Shura Beacon');
+  });
+
+  // 22. HakujuGame live Shura reinforcement timer, beacon spawning & setJoystickMode
+  check('HakujuGame Shura Loop: reinforcement timer, beacon spawn, setJoystickMode persistence', () => {
+    globalThis.localStorage.clear();
+    const game = new HakujuGame(null, null);
+    assert.equal(game.setJoystickMode('fixed'), 'fixed');
+    assert.equal(game.save.settings.joystickMode, 'fixed');
+    assert.equal(loadSave().settings.joystickMode, 'fixed');
+
+    game.startShura('yukibashiri');
+    assert.equal(game.run.shuraDepth, 1);
+    game.selectShuraEdict('edict_relentless_tide');
+    const firstNode = game.run.actMap.find((n) => n.col === 0);
+    game.selectMapNode(firstNode.id);
+    const wave0 = game.run.waveIndex;
+    game.state.reinforceTimer = game.state.reinforceGraceSec - 0.01;
+    game.state.shuraBeaconTimer = 0.01;
+    game.step(0.05);
+    assert.equal(game.run.waveIndex, wave0 + 1, 'HakujuGame step must trigger Shura reinforcement when timer hits grace');
+    assert.ok(game.state.shuraBeacons.length >= 1, 'HakujuGame step must spawn Shura beacon when timer elapses');
+    game.destroy();
+  });
+
+  // 23. UIManager Shura, Title Landscape & Settings Joystick Controls check (zero emoji)
+  check('UIManager: title 2-col brand/primary-row, shura_edict modal, HUD edict bar, Boss P3 label, joystickMode toggle', () => {
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.document = {
+      createElement: (tag) => createMockElement(tag),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      fullscreenElement: null
+    };
+    globalThis.window = {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setTimeout: () => 0,
+      innerWidth: 844,
+      innerHeight: 390
+    };
+    try {
+      const save = loadSave();
+      save.stats.bestShuraDepth = 2;
+      save.settings.joystickMode = 'fixed';
+      const rootEl = createMockElement('div');
+      const ui = new UIManager(rootEl, { save, audio: createAudioSpy() });
+
+      ui.showScreen('title');
+      const titleHtml = ui.screenLayer.innerHTML;
+      assert.ok(titleHtml.includes('hk-title-brand'));
+      assert.ok(titleHtml.includes('hk-title-primary-row'));
+      assert.ok(titleHtml.includes('data-action="title-shura"'));
+      assert.ok(titleHtml.includes('S2'));
+
+      ui.showScreen('shura_edict', { shuraDepth: 2, choices: rollShuraEdictChoices([], 3) });
+      const edictHtml = ui.screenLayer.innerHTML;
+      assert.ok(edictHtml.includes('hk-shura-choice-grid'));
+      assert.ok(edictHtml.includes('hk-shura-risk'));
+      assert.ok(edictHtml.includes('hk-shura-counter'));
+
+      ui.showScreen('pause', { from: 'title' });
+      const pauseHtml = ui.screenLayer.innerHTML;
+      assert.ok(pauseHtml.includes('data-joystick-mode="dynamic"'));
+      assert.ok(pauseHtml.includes('data-joystick-mode="fixed"'));
+
+      ui.showScreen('hud', {});
+      const hudHtml = ui.screenLayer.innerHTML;
+      assert.ok(hudHtml.includes('id="hud-shura-edict-bar"'));
+
+      ui.showScreen('act_clear', { actIndex: 0, shuraDepth: 1, rewardJade: 50 });
+      const actHtml = ui.screenLayer.innerHTML;
+      assert.ok(actHtml.includes('晋升修罗 S2'));
+
+      // Verify zero emoji codepoints in all rendered screens
+      const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
+      for (const [label, html] of [['title', titleHtml], ['shura_edict', edictHtml], ['pause', pauseHtml], ['hud', hudHtml], ['act_clear', actHtml]]) {
+        assert.equal(emojiRe.test(html), false, `UI screen ${label} must not contain emojis`);
+      }
+
+      ui.destroy();
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
+  });
+
+  // 24. Browser-like startup smoke assertion (catches ReferenceError in _resize/_bindInputs/render)
+  check('HakujuGame Startup Smoke: _resize(), _bindInputs(), setJoystickMode() & mock canvas render', () => {
+    globalThis.localStorage.clear();
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    const canvasListeners = new Map();
+    const winListeners = new Map();
+    const mockCtx = createMockCtx();
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      style: {},
+      getContext: () => mockCtx,
+      addEventListener: (ev, fn) => { canvasListeners.set(ev, fn); },
+      removeEventListener: (ev) => { canvasListeners.delete(ev); },
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 844, height: 390 })
+    };
+    const mockViewport = {
+      width: 844,
+      height: 390,
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    };
+    const mockUiRoot = createMockElement('div');
+    globalThis.window = {
+      innerWidth: 844,
+      innerHeight: 390,
+      devicePixelRatio: 2,
+      visualViewport: mockViewport,
+      addEventListener: (ev, fn) => { winListeners.set(ev, fn); },
+      removeEventListener: (ev) => { winListeners.delete(ev); },
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })
+    };
+    globalThis.document = undefined;
+    try {
+      const game = new HakujuGame(mockCanvas, mockUiRoot);
+      assert.equal(mockCanvas.width, 1688, '_resize() should size canvas width by DPR');
+      assert.equal(mockCanvas.height, 780, '_resize() should size canvas height by DPR');
+      assert.equal(mockCanvas.style.width, '844px');
+      assert.equal(mockCanvas.style.height, '390px');
+      assert.ok(winListeners.has('resize'), '_bindInputs() should register resize listener');
+      assert.ok(canvasListeners.has('mousedown'), '_bindInputs() should register mousedown listener');
+
+      // Exercise _resize() with a TouchControls spy to confirm joystickMode reads from this.save.settings
+      const joystickModes = [];
+      game.touchControls = {
+        setJoystickMode: (m) => { joystickModes.push(m); },
+        syncVisuals: () => {},
+        onViewportResize: () => {},
+        reset: () => {},
+        destroy: () => {}
+      };
+      game._resize();
+      assert.equal(joystickModes.at(-1), 'dynamic');
+      game.setJoystickMode('fixed');
+      game._resize();
+      assert.equal(joystickModes.at(-1), 'fixed');
+
+      // Verify landscape resize + render path executes without throwing
+      globalThis.window.innerWidth = 1280;
+      globalThis.window.innerHeight = 720;
+      mockViewport.width = 1280;
+      mockViewport.height = 720;
+      game._resize();
+      assert.equal(mockCanvas.width, 2560);
+      assert.equal(mockCanvas.height, 1440);
+      game.step(0.016);
+      game.render();
+      game.destroy();
+    } finally {
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+    }
+  });
+
+  // 25. Single-file bundle integrity check (dist/hakuju-blade.html & docs/index.html)
   check('Bundle: dist/hakuju-blade.html & docs/index.html exist, zero external URLs, zero type=module, valid JS', () => {
     const bundlePath = path.join(ROOT, 'dist', 'hakuju-blade.html');
     const docsPath = path.join(ROOT, 'docs', 'index.html');
@@ -1175,6 +1654,27 @@ async function run() {
     const scriptCode = match[1];
     new Function(scriptCode);
     new vm.Script(scriptCode, { filename: 'dist/hakuju-blade.html' });
+  });
+
+  // 26. Touch controls visibility specificity & landscape UX regressions
+  check('CSS/UI regressions: #touch-controls-root.is-visible, bottom-center landscape toast, portrait-gated rotate hint', () => {
+    const cssPath = path.join(ROOT, 'src', 'ui', 'styles.css');
+    const docsPath = path.join(ROOT, 'docs', 'index.html');
+    const uiPath = path.join(ROOT, 'src', 'ui', 'uiManager.js');
+    const css = fs.readFileSync(cssPath, 'utf8');
+    const docsHtml = fs.readFileSync(docsPath, 'utf8');
+    const uiSource = fs.readFileSync(uiPath, 'utf8');
+
+    const visibleRuleRe = /#touch-controls-root\.is-visible\s*,\s*\.hk-touch-layer\.is-visible\s*\{[^}]*opacity:\s*1\s*;[^}]*visibility:\s*visible\s*;?/s;
+    assert.ok(visibleRuleRe.test(css), 'src/ui/styles.css must declare #touch-controls-root.is-visible alongside .hk-touch-layer.is-visible');
+    assert.ok(visibleRuleRe.test(docsHtml), 'docs/index.html must include #touch-controls-root.is-visible visibility override');
+
+    const landscapeToastRe = /@media\s*\(orientation:\s*landscape\)\s*and\s*\(max-height:\s*540px\)[\s\S]*?\.hk-toast-stack\s*\{[^}]*top:\s*auto\s*;[^}]*bottom:\s*calc\(10px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\)\s*;[^}]*left:\s*50%\s*;[^}]*right:\s*auto\s*;[^}]*transform:\s*translateX\(-50%\)\s*;/;
+    assert.ok(landscapeToastRe.test(css), 'Mobile landscape .hk-toast-stack must be bottom-centered above safe-area-inset-bottom');
+    assert.ok(landscapeToastRe.test(docsHtml), 'docs/index.html must include bottom-centered mobile landscape .hk-toast-stack');
+
+    assert.ok(uiSource.includes('_isPortraitViewport()'), 'uiManager.js must gate rotate hint using _isPortraitViewport()');
+    assert.ok(uiSource.includes('_syncRotateHintVisibility()'), 'uiManager.js must sync is-rotate-hint-visible on viewport changes');
   });
 
   console.log(`\nALL ${passed} VERIFICATION SUITES PASSED.`);

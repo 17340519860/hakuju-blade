@@ -22,7 +22,7 @@ import {
   getActiveResonances
 } from '../data/perks.js';
 import { TEAHOUSE_OPTIONS } from '../data/events.js';
-import { ACTS } from '../data/stages.js';
+import { ACTS, getShuraEdictById, rollShuraEdictChoices } from '../data/stages.js';
 
 const UI_SVG_ICONS = {
   pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="18"/></svg>',
@@ -260,6 +260,22 @@ function uiGetKeybindPreset(save) {
   return save?.settings?.keybindPreset === 'classic' ? 'classic' : 'modern';
 }
 
+function uiGetEdictTone(edictId) {
+  if (edictId === 'edict_blood_tether' || edictId === 'edict_blade_duel') return 'gold';
+  if (edictId === 'edict_mirror_court' || edictId === 'edict_thunder_altar') return 'indigo';
+  return 'vermilion';
+}
+
+function uiResolveEdictList(rawEdicts) {
+  if (!Array.isArray(rawEdicts)) return [];
+  const list = [];
+  for (const entry of rawEdicts) {
+    const def = typeof entry === 'string' ? getShuraEdictById(entry) : (getShuraEdictById(entry?.id) || entry);
+    if (def && def.id) list.push(def);
+  }
+  return list;
+}
+
 function uiRenderTitleHintHtml(preset) {
   if (preset === 'classic') {
     return '<span class="hk-kbd">WASD</span> 移动 <span class="hk-kbd">左键/J</span> 斩击 <span class="hk-kbd">右键/Space/K</span> 居合 <span class="hk-kbd">Shift/L</span> 疾步';
@@ -367,6 +383,16 @@ export class UIManager {
             this._handleRerollPerks();
           }
         }
+      } else if (this.currentScreen === 'shura_edict') {
+        const key = e.key.toLowerCase();
+        if (key === '1' || key === '2' || key === '3') {
+          const idx = Number(key) - 1;
+          const choices = this._getShuraEdictChoices(this.currentPayload);
+          if (choices[idx]) {
+            e.preventDefault();
+            this._handleSelectShuraEdict(choices[idx].id);
+          }
+        }
       } else if (e.key === 'Escape') {
         if (this.currentScreen === 'codex' || this.currentScreen === 'stele') {
           e.preventDefault();
@@ -415,8 +441,15 @@ export class UIManager {
       this._syncFullscreenButton();
     };
 
+    this._onViewportChange = () => {
+      this._syncRotateHintVisibility();
+    };
+
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('pointerdown', this._onPointerDown);
+    window.addEventListener('resize', this._onViewportChange);
+    window.addEventListener('orientationchange', this._onViewportChange);
+    window.visualViewport?.addEventListener?.('resize', this._onViewportChange);
     document.addEventListener('fullscreenchange', this._onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
     this.rootEl.addEventListener('pointerover', this._onPointerOver);
@@ -427,6 +460,9 @@ export class UIManager {
   destroy() {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('pointerdown', this._onPointerDown);
+    window.removeEventListener('resize', this._onViewportChange);
+    window.removeEventListener('orientationchange', this._onViewportChange);
+    window.visualViewport?.removeEventListener?.('resize', this._onViewportChange);
     document.removeEventListener('fullscreenchange', this._onFullscreenChange);
     document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
     this.rootEl.removeEventListener('pointerover', this._onPointerOver);
@@ -493,8 +529,8 @@ export class UIManager {
       discoveredPerks: [],
       discoveredRelics: [],
       defeatedEnemies: {},
-      stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' }
+      stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0, bestShuraFloor: 0 },
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', joystickMode: 'dynamic', keybindPreset: 'modern' }
     };
   }
 
@@ -606,6 +642,9 @@ export class UIManager {
       case 'perk_draft':
         this._renderPerkDraft();
         break;
+      case 'shura_edict':
+        this._renderShuraEdict();
+        break;
       case 'teahouse':
         this._renderTeahouse();
         break;
@@ -646,27 +685,33 @@ export class UIManager {
     const save = this._getSave();
     const stats = save.stats || {};
     const unlockedCount = (save.unlockedWeapons || []).length;
+    const bestShura = Math.max(0, Number(stats.bestShuraDepth) || 0);
 
     this.screenLayer.innerHTML = `
       <div class="hk-title-overlay">
         <div class="hk-title-card hk-sheen">
-          <div class="hk-title-eyebrow">
-            <span class="hk-title-line"></span>
-            <span>HAKUJU · BLADE OF DRIFTING PETALS</span>
-          </div>
-          <div class="hk-title-heading-row">
-            <div>
-              <h1 class="hk-title-main">白昼残樱</h1>
-              <div class="hk-title-sub">断 风 录</div>
+          <div class="hk-title-brand">
+            <div class="hk-title-eyebrow">
+              <span class="hk-title-line"></span>
+              <span>HAKUJU · BLADE OF DRIFTING PETALS</span>
             </div>
-            <div class="hk-seal is-lg">断</div>
+            <div class="hk-title-heading-row">
+              <div>
+                <h1 class="hk-title-main">白昼残樱</h1>
+                <div class="hk-title-sub">断 风 录</div>
+              </div>
+              <div class="hk-seal is-lg">断</div>
+            </div>
+            <p class="hk-title-desc">
+              晨雾樱庭，翠岚竹苑，云海白玉天坛。<br />
+              踏步瞬斩，居合蓄势，弹反破势，一刀断风。
+            </p>
           </div>
-          <p class="hk-title-desc">
-            晨雾樱庭，翠岚竹苑，云海白玉天坛。<br />
-            踏步瞬斩，居合蓄势，弹反破势，一刀断风。
-          </p>
           <div class="hk-title-actions">
-            <button class="hk-btn hk-btn-primary hk-btn-lg" data-action="title-play">踏入征途</button>
+            <div class="hk-title-primary-row">
+              <button class="hk-btn hk-btn-primary hk-btn-lg" data-action="title-play">踏入征途</button>
+              <button class="hk-btn hk-btn-gold hk-btn-lg" data-action="title-shura">无尽修罗${bestShura > 0 ? ` · S${bestShura}` : ''}</button>
+            </div>
             <div class="hk-title-subgrid">
               <button class="hk-btn" data-action="title-dojo">演武道场</button>
               <button class="hk-btn" data-action="title-stele">剑心碑</button>
@@ -682,6 +727,7 @@ export class UIManager {
             <span>玉魂 ${save.jadeSouls || 0}</span>
             <span class="hk-soft">|</span>
             <span>通关 ${stats.clears || 0}</span>
+            ${bestShura > 0 ? `<span class="hk-soft">|</span><span>修罗 S${bestShura}</span>` : ''}
             <span class="hk-soft">|</span>
             <span>最高连斩 ${stats.bestCombo || 0}</span>
             <span class="hk-soft">|</span>
@@ -702,6 +748,12 @@ export class UIManager {
       this.weaponSelectMode = 'adventure';
       if (this.game?.openWeaponSelect) this.game.openWeaponSelect('adventure');
       else this.showScreen('weapon_select', { mode: 'adventure' });
+    });
+    this.screenLayer.querySelector('[data-action="title-shura"]').addEventListener('click', () => {
+      this._playUiClick();
+      this.weaponSelectMode = 'shura';
+      if (this.game?.openWeaponSelect) this.game.openWeaponSelect('shura');
+      else this.showScreen('weapon_select', { mode: 'shura' });
     });
     this.screenLayer.querySelector('[data-action="title-dojo"]').addEventListener('click', () => {
       this._playUiClick();
@@ -736,6 +788,17 @@ export class UIManager {
       this.selectedWeaponId = WEAPONS[0]?.id || 'yukibashiri';
     }
     const isDojo = this.weaponSelectMode === 'dojo';
+    const isShura = this.weaponSelectMode === 'shura';
+    const sealText = isDojo ? '武' : (isShura ? '罗' : '刃');
+    const sealCls = isDojo ? 'is-indigo' : (isShura ? 'is-gold' : '');
+    const modalTitle = isDojo ? '演武道场 · 择刃' : (isShura ? '无尽修罗 · 择刃' : '择刃启程');
+    const modalSubtitle = isDojo
+      ? '自由测试木人桩、弹反武士、符咒术师与各派心法'
+      : (isShura
+          ? '直入修罗 S1，开局颁下修罗律令，挑战双词缀精锐、互动灵柱与幕主三阶觉醒'
+          : '每把名刀拥有独立斩击手感、居合机制与剑气配色');
+    const nextToggleLabel = isDojo ? '切换为冒险模式' : (isShura ? '切换为冒险模式' : '切换为无尽修罗');
+    const confirmLabel = isDojo ? '步入道场' : (isShura ? '直入修罗 S1' : '拔刃启程');
 
     const cardsHtml = WEAPONS.map((w) => {
       const isUnlocked = unlocked.has(w.id);
@@ -806,10 +869,10 @@ export class UIManager {
         <div class="hk-modal is-wide">
           <div class="hk-modal-header">
             <div class="hk-modal-title-group">
-              <div class="hk-seal is-indigo">${isDojo ? '武' : '刃'}</div>
+              <div class="hk-seal ${sealCls}">${sealText}</div>
               <div>
-                <h2 class="hk-modal-title">${isDojo ? '演武道场 · 择刃' : '择刃启程'}</h2>
-                <div class="hk-modal-subtitle">${isDojo ? '自由测试木人桩、弹反武士、符咒术师与各派心法' : '每把名刀拥有独立斩击手感、居合机制与剑气配色'}</div>
+                <h2 class="hk-modal-title">${modalTitle}</h2>
+                <div class="hk-modal-subtitle">${modalSubtitle}</div>
               </div>
             </div>
             <div class="hk-row">
@@ -823,9 +886,9 @@ export class UIManager {
           <div class="hk-modal-footer">
             <button class="hk-btn hk-btn-ghost" data-action="back-title">返回标题</button>
             <div class="hk-row">
-              <button class="hk-btn" data-action="toggle-mode">${isDojo ? '切换为冒险模式' : '切换为演武道场'}</button>
-              <button class="hk-btn hk-btn-primary hk-btn-lg" data-action="confirm-weapon">
-                ${isDojo ? '步入道场' : '拔刃启程'}
+              <button class="hk-btn" data-action="toggle-mode">${nextToggleLabel}</button>
+              <button class="hk-btn ${isShura ? 'hk-btn-gold' : 'hk-btn-primary'} hk-btn-lg" data-action="confirm-weapon">
+                ${confirmLabel}
               </button>
             </div>
           </div>
@@ -880,7 +943,7 @@ export class UIManager {
 
     this.screenLayer.querySelector('[data-action="toggle-mode"]').addEventListener('click', () => {
       this._playUiClick();
-      this.weaponSelectMode = isDojo ? 'adventure' : 'dojo';
+      this.weaponSelectMode = isDojo ? 'adventure' : (isShura ? 'adventure' : 'shura');
       this._renderWeaponSelect();
     });
 
@@ -890,6 +953,9 @@ export class UIManager {
       if (isDojo) {
         if (this.game?.startDojo) this.game.startDojo(wid);
         else if (this.game?.runManager?.startDojo) this.game.runManager.startDojo(wid);
+      } else if (isShura) {
+        if (this.game?.startShura) this.game.startShura(wid);
+        else if (this.game?.runManager?.startNewRun) this.game.runManager.startNewRun(wid, { endless: true });
       } else {
         if (this.game?.startAdventure) this.game.startAdventure(wid);
         else if (this.game?.runManager?.startNewRun) this.game.runManager.startNewRun(wid);
@@ -1019,6 +1085,21 @@ export class UIManager {
     const relics = uiGetRunRelicList(run);
     const resonances = uiSafeResonances(run);
     const shuraDepth = run?.shuraDepth || 0;
+    const activeEdicts = uiResolveEdictList(run?.activeEdicts);
+
+    const edictChipsHtml = activeEdicts.length
+      ? activeEdicts.map((ed, idx) => {
+          const tone = uiGetEdictTone(ed.id);
+          const toneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+          const key = `map_edict_${idx}_${ed.id}`;
+          this.tooltipData.set(key, {
+            title: ed.name || ed.title,
+            meta: '修罗律令',
+            desc: `压迫：${ed.risk || ''}\n破局：${ed.reward || ed.desc || ''}`
+          });
+          return `<span class="hk-shura-edict-chip ${toneCls}" data-tip-key="${key}" title="${uiEscapeHtml(ed.desc || ed.risk || '')}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
+        }).join('')
+      : '';
 
     const perkChipsHtml = perks.length
       ? perks.map(({ perk, level }, idx) => {
@@ -1064,7 +1145,7 @@ export class UIManager {
                 <h2 class="hk-modal-title">第 ${actIndex + 1} 幕 · ${uiEscapeHtml(actInfo?.name || theme?.name || '征途')}</h2>
                 <div class="hk-modal-subtitle">
                   ${uiEscapeHtml(actInfo?.subtitle || theme?.subtitle || '')}
-                  ${shuraDepth > 0 ? ` · 无尽修罗 第 ${shuraDepth} 重` : ''}
+                  ${shuraDepth > 0 ? ` · 无尽修罗 S${shuraDepth}` : ''}
                 </div>
               </div>
             </div>
@@ -1096,6 +1177,13 @@ export class UIManager {
                     <div class="hk-bar-fill is-hp" style="width:${uiClamp(((player.hp ?? 0) / Math.max(1, player.maxHp ?? 100)) * 100, 0, 100)}%"></div>
                   </div>
                 </div>
+                ${shuraDepth > 0 && edictChipsHtml
+                  ? `<div>
+                       <div class="hk-sidebar-section-title">修罗律令 (${activeEdicts.length})</div>
+                       <div class="hk-chip-row">${edictChipsHtml}</div>
+                     </div>`
+                  : ''
+                }
                 <div>
                   <div class="hk-sidebar-section-title">流派共鸣</div>
                   <div class="hk-res-list">${resHtml}</div>
@@ -1146,12 +1234,27 @@ export class UIManager {
   /* =========================================================
    * 4. IN-GAME HUD
    * ========================================================= */
+  _isPortraitViewport() {
+    if (typeof window === 'undefined') return false;
+    const vv = window.visualViewport;
+    const w = vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : window.innerWidth;
+    const h = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : window.innerHeight;
+    return h > w;
+  }
+
+  _syncRotateHintVisibility() {
+    if (!this._hudRefs?.hud) return;
+    const shouldShow = !this._rotateHintDismissed && this._isPortraitViewport();
+    this._hudRefs.hud.classList.toggle('is-rotate-hint-visible', shouldShow);
+  }
+
   _renderHudShell() {
     this._dojoDrawerOpen = false;
     const isRotateDismissed = this._rotateHintDismissed;
+    const showRotateHint = !isRotateDismissed && this._isPortraitViewport();
 
     this.screenLayer.innerHTML = `
-      <div class="hk-hud ${isRotateDismissed ? '' : 'is-rotate-hint-visible'}" id="hk-hud">
+      <div class="hk-hud ${showRotateHint ? 'is-rotate-hint-visible' : ''}" id="hk-hud">
         <div class="hk-hud-top-left">
           <div class="hk-vitals-card hk-glass">
             <div class="hk-vitals-row">
@@ -1190,6 +1293,7 @@ export class UIManager {
 
         <div class="hk-hud-top-center">
           <div class="hk-room-pill hk-glass-soft" id="hud-room-pill">晨雾樱庭 · 波次 1/1</div>
+          <div class="hk-shura-edict-bar" id="hud-shura-edict-bar" style="display:none;"></div>
           <div class="hk-rotate-hint hk-glass-soft ${isRotateDismissed ? 'is-dismissed' : ''}" id="hud-rotate-hint">
             <span>横屏游玩视野更佳</span>
             <button type="button" class="hk-rotate-dismiss" id="hud-rotate-dismiss" aria-label="关闭提示">×</button>
@@ -1277,6 +1381,7 @@ export class UIManager {
       silver: this.screenLayer.querySelector('#hud-silver'),
       jade: this.screenLayer.querySelector('#hud-jade'),
       roomPill: this.screenLayer.querySelector('#hud-room-pill'),
+      shuraEdictBar: this.screenLayer.querySelector('#hud-shura-edict-bar'),
       rotateHint: this.screenLayer.querySelector('#hud-rotate-hint'),
       rotateDismiss: this.screenLayer.querySelector('#hud-rotate-dismiss'),
       bossBar: this.screenLayer.querySelector('#hud-boss-bar'),
@@ -1303,6 +1408,7 @@ export class UIManager {
     };
 
     this._syncFullscreenButton();
+    this._syncRotateHintVisibility();
 
     this._hudRefs.btnFullscreen.addEventListener('click', () => {
       this._playUiClick();
@@ -1497,8 +1603,14 @@ export class UIManager {
       refs.jade.textContent = String(jade);
     }
 
-    // Room / Wave indicator
+    // Room / Wave indicator & Shura Mode styling
     const mode = state.mode || run.mode || 'adventure';
+    const shuraDepth = Math.max(0, Number(state.shuraDepth ?? run.shuraDepth ?? 0) || 0);
+    if (cache.shuraDepth !== shuraDepth) {
+      cache.shuraDepth = shuraDepth;
+      refs.hud?.classList.toggle('is-shura-mode', shuraDepth >= 1);
+    }
+
     let roomText;
     if (state.roomLabel) {
       roomText = state.roomLabel;
@@ -1509,12 +1621,33 @@ export class UIManager {
       const actInfo = ACTS[actIdx] || ACTS[0];
       const wave = (state.wave ?? (run.waveIndex != null ? run.waveIndex + 1 : 1));
       const totalWaves = Math.max(wave, state.totalWaves ?? run.totalWaves ?? run.currentWaves?.length ?? 1);
-      const shura = state.shuraDepth ?? run.shuraDepth ?? 0;
-      roomText = `${actInfo?.name || '晨雾樱庭'}${shura > 0 ? ` · 修罗${shura}` : ''} · 波次 ${wave}/${totalWaves}`;
+      const colNum = (run.currentNodeCol ?? 0) + 1;
+      roomText = shuraDepth >= 1
+        ? `修罗 S${shuraDepth} · ${actInfo?.name || '晨雾樱庭'} · 第 ${colNum} 层 (${wave}/${totalWaves})`
+        : `${actInfo?.name || '晨雾樱庭'} · 波次 ${wave}/${totalWaves}`;
     }
     if (cache.roomText !== roomText) {
       cache.roomText = roomText;
       refs.roomPill.textContent = roomText;
+    }
+
+    // Active Shura Edict badges below top-center pill
+    const activeEdicts = uiResolveEdictList(state.activeEdicts || run.activeEdicts);
+    const edictSig = activeEdicts.map((e) => e.id).join(',');
+    if (refs.shuraEdictBar && cache.edictSig !== edictSig) {
+      cache.edictSig = edictSig;
+      if (activeEdicts.length > 0 && shuraDepth >= 1) {
+        refs.shuraEdictBar.style.display = 'flex';
+        refs.shuraEdictBar.innerHTML = activeEdicts.map((ed) => {
+          const tone = uiGetEdictTone(ed.id);
+          const toneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+          const tip = `${ed.name || ed.title}：${ed.risk || ''} / ${ed.reward || ed.desc || ''}`;
+          return `<span class="hk-shura-edict-chip ${toneCls}" title="${uiEscapeHtml(tip)}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
+        }).join('');
+      } else {
+        refs.shuraEdictBar.style.display = 'none';
+        refs.shuraEdictBar.innerHTML = '';
+      }
     }
 
     // Dojo bar & hints visibility
@@ -1570,7 +1703,9 @@ export class UIManager {
       const bPosMax = Math.max(1, boss.maxPosture ?? 100);
       const bPosPct = uiClamp(((boss.posture ?? 0) / bPosMax) * 100, 0, 100);
       const isBroken = (boss.postureBrokenTimer ?? 0) > 0 || Boolean(boss.postureBroken);
-      const phaseTxt = (boss.phase ?? 1) >= 2 ? '贰阶段 · 破绽解放' : '壹阶段';
+      const phaseTxt = (boss.phase ?? 1) >= 3
+        ? '叁阶段 · 修罗觉醒'
+        : ((boss.phase ?? 1) >= 2 ? '贰阶段 · 破绽解放' : '壹阶段');
       const bossKey = `${boss.name}:${Math.round(bHpPct * 10)}:${Math.round(bPosPct * 10)}:${isBroken}:${phaseTxt}`;
       if (cache.bossKey !== bossKey) {
         cache.bossKey = bossKey;
@@ -1794,6 +1929,106 @@ export class UIManager {
         this._playUiClick();
         if (this.game?.closeDraft) this.game.closeDraft();
         else this.showScreen('hud', { state: this.game?.state || run });
+      });
+    }
+  }
+
+  /* =========================================================
+   * 5b. SHURA EDICT SELECTION (3-CHOICE)
+   * ========================================================= */
+  _getShuraEdictChoices(payload) {
+    const run = this._getRun();
+    const raw = payload?.choices || run?.shuraEdictChoices || [];
+    const list = uiResolveEdictList(raw);
+    if (list.length > 0) return list;
+    return rollShuraEdictChoices(run?.activeEdicts || [], 3);
+  }
+
+  _handleSelectShuraEdict(edictId) {
+    this._playCardSelect();
+    if (this.game?.selectShuraEdict) {
+      this.game.selectShuraEdict(edictId);
+    } else if (this.game?.runManager?.applyShuraEdict) {
+      this.game.runManager.applyShuraEdict(edictId);
+    }
+  }
+
+  _renderShuraEdict() {
+    const run = this._getRun();
+    const shuraDepth = Math.max(1, Number(this.currentPayload?.shuraDepth ?? run?.shuraDepth ?? 1) || 1);
+    const choices = this._getShuraEdictChoices(this.currentPayload);
+    const silverMult = (1 + shuraDepth * 0.25).toFixed(2);
+    const jadeBonus = shuraDepth * 8;
+
+    const cardsHtml = choices.map((ed, idx) => {
+      const tone = uiGetEdictTone(ed.id);
+      const toneCardCls = tone === 'gold' ? 'tone-gold' : (tone === 'indigo' ? 'tone-indigo' : '');
+      const sealToneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+      const extraNote = ed.id === 'edict_relentless_tide'
+        ? `赏金再 +20% · 玉魂 +${Math.round(shuraDepth * 3 + 4)}`
+        : `纹银 x${silverMult} · 玉魂 +${jadeBonus}`;
+      return `
+        <button class="hk-shura-choice-card hk-sheen ${toneCardCls}" data-shura-edict="${uiEscapeHtml(ed.id)}">
+          <div class="hk-perk-top">
+            <div class="hk-row">
+              <div class="hk-seal is-sm ${sealToneCls}">${uiEscapeHtml(ed.glyph || '令')}</div>
+              <div>
+                <div class="hk-perk-name">${uiEscapeHtml(ed.title || ed.name)}</div>
+                <div class="hk-soft" style="font-size:0.78em;">${uiEscapeHtml(extraNote)}</div>
+              </div>
+            </div>
+            <span class="hk-perk-key-badge">${idx + 1}</span>
+          </div>
+          <div class="hk-shura-risk">压迫 · ${uiEscapeHtml(ed.risk || '')}</div>
+          <div class="hk-shura-counter">破局 · ${uiEscapeHtml(ed.reward || '')}</div>
+          <div class="hk-perk-summary">${uiEscapeHtml(ed.desc || '')}</div>
+        </button>
+      `;
+    }).join('');
+
+    this.screenLayer.innerHTML = `
+      <div class="hk-screen-backdrop">
+        <div class="hk-modal">
+          <div class="hk-modal-header">
+            <div class="hk-modal-title-group">
+              <div class="hk-seal is-gold">令</div>
+              <div>
+                <h2 class="hk-modal-title">修罗律令 · S${shuraDepth}</h2>
+                <div class="hk-modal-subtitle">择一修罗契令加诸本重天境，敌军变招与高额破局赏金同步生效</div>
+              </div>
+            </div>
+            <div class="hk-row">
+              <div class="hk-currency-pill"><span class="hk-currency-dot is-silver"></span>纹银 x${silverMult}</div>
+              <div class="hk-currency-pill"><span class="hk-currency-dot is-jade"></span>玉魂 +${jadeBonus}</div>
+            </div>
+          </div>
+          <div class="hk-modal-body">
+            ${choices.length > 0
+              ? `<div class="hk-shura-choice-grid">${cardsHtml}</div>`
+              : '<div class="hk-empty-state">六道修罗律令皆已刻铭。</div>'
+            }
+          </div>
+          <div class="hk-modal-footer">
+            <span class="hk-soft hk-draft-kb-hint" style="font-size:0.84em;">快捷键：<span class="hk-kbd">1</span> <span class="hk-kbd">2</span> <span class="hk-kbd">3</span> 颁下律令</span>
+            <span class="hk-soft hk-draft-touch-hint" style="font-size:0.84em;">轻点卡牌颁下律令</span>
+            ${choices.length === 0
+              ? '<button class="hk-btn hk-btn-primary" data-action="skip-edict">踏入修罗</button>'
+              : `<span class="hk-tag is-vermilion">已铭 ${run?.activeEdicts?.length || 0} / 6</span>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.screenLayer.querySelectorAll('[data-shura-edict]').forEach((card) => {
+      card.addEventListener('click', () => this._handleSelectShuraEdict(card.dataset.shuraEdict));
+    });
+
+    const skipBtn = this.screenLayer.querySelector('[data-action="skip-edict"]');
+    if (skipBtn) {
+      skipBtn.addEventListener('click', () => {
+        this._playUiClick();
+        if (this.game?.openMap) this.game.openMap();
       });
     }
   }
@@ -2440,10 +2675,14 @@ export class UIManager {
    * ========================================================= */
   _renderPause() {
     const save = this._getSave();
-    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', keybindPreset: 'modern' };
+    const settings = save.settings || { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', joystickMode: 'dynamic', keybindPreset: 'modern' };
     const touchMode = settings.touchControlsMode || 'auto';
+    const joystickMode = settings.joystickMode === 'fixed' ? 'fixed' : 'dynamic';
     const keybindPreset = settings.keybindPreset === 'classic' ? 'classic' : 'modern';
     const fromTitle = this.pauseOrigin === 'title';
+    const run = this._getRun();
+    const activeShuraDepth = !fromTitle ? Math.max(0, Number(run?.shuraDepth || 0)) : 0;
+    const activeEdicts = activeShuraDepth >= 1 ? uiResolveEdictList(run?.activeEdicts) : [];
 
     const slotsHtml = UI_SPRITE_SLOTS.map((slot) => {
       const loaded = Boolean(uiGetSpriteSlotValue(slot.key));
@@ -2517,6 +2756,13 @@ export class UIManager {
                   </div>
                 </div>
                 <div class="hk-touch-setting-row">
+                  <span>虚拟摇杆</span>
+                  <div class="hk-segmented is-two" role="group" aria-label="虚拟摇杆定位方式">
+                    <button type="button" class="hk-seg-btn ${joystickMode === 'dynamic' ? 'is-active' : ''}" data-joystick-mode="dynamic" aria-pressed="${joystickMode === 'dynamic' ? 'true' : 'false'}">动态跟随</button>
+                    <button type="button" class="hk-seg-btn ${joystickMode === 'fixed' ? 'is-active' : ''}" data-joystick-mode="fixed" aria-pressed="${joystickMode === 'fixed' ? 'true' : 'false'}">固定左下</button>
+                  </div>
+                </div>
+                <div class="hk-touch-setting-row">
                   <span>操刀键位预设</span>
                   <div class="hk-segmented is-two" role="group" aria-label="操刀键位预设">
                     <button type="button" class="hk-seg-btn ${keybindPreset === 'modern' ? 'is-active' : ''}" data-keybind-preset="modern" aria-pressed="${keybindPreset === 'modern' ? 'true' : 'false'}">现代标准 (Space 闪避)</button>
@@ -2526,6 +2772,22 @@ export class UIManager {
                 <div id="pause-keybind-legend" style="padding-top:6px;border-top:1px solid rgba(30,41,59,0.08);font-size:0.84em;color:var(--ink-muted);line-height:1.8;">
                   ${uiRenderPauseLegendHtml(keybindPreset)}
                 </div>
+                ${activeShuraDepth >= 1
+                  ? `<div style="padding-top:8px;border-top:1px solid rgba(30,41,59,0.08);display:flex;flex-direction:column;gap:6px;">
+                       <div class="hk-sidebar-section-title" style="margin:0;">当前修罗 · S${activeShuraDepth}</div>
+                       <div class="hk-chip-row">
+                         ${activeEdicts.length > 0
+                           ? activeEdicts.map((ed) => {
+                               const tone = uiGetEdictTone(ed.id);
+                               const cls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+                               return `<span class="hk-shura-edict-chip ${cls}" title="${uiEscapeHtml(ed.desc || ed.risk || '')}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
+                             }).join('')
+                           : '<span class="hk-soft" style="font-size:0.8em;">尚未铭刻律令</span>'
+                         }
+                       </div>
+                     </div>`
+                  : ''
+                }
               </div>
               <div class="hk-settings-panel">
                 <div class="hk-row" style="justify-content:space-between;">
@@ -2612,6 +2874,26 @@ export class UIManager {
         });
         applySettings();
         this.game?.setTouchControlsMode?.(nextMode);
+      });
+    });
+
+    const joystickModeBtns = this.screenLayer.querySelectorAll('[data-joystick-mode]');
+    joystickModeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.joystickMode === 'fixed' ? 'fixed' : 'dynamic';
+        this._playUiClick();
+        settings.joystickMode = nextMode;
+        joystickModeBtns.forEach((el) => {
+          const isActive = el.dataset.joystickMode === nextMode;
+          el.classList.toggle('is-active', isActive);
+          el.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+        applySettings();
+        if (this.game?.setJoystickMode) {
+          this.game.setJoystickMode(nextMode);
+        } else {
+          this.game?.touchControls?.setJoystickMode?.(nextMode);
+        }
       });
     });
 
@@ -2729,19 +3011,22 @@ export class UIManager {
   _renderActClear() {
     const run = this._getRun();
     const actIndex = this.currentPayload?.actIndex ?? run?.actIndex ?? 0;
+    const shuraDepth = Math.max(0, Number(this.currentPayload?.shuraDepth ?? run?.shuraDepth ?? 0) || 0);
     const actInfo = ACTS[actIndex] || ACTS[0];
-    const isFinalAct = actIndex >= ACTS.length - 1;
+    const isShuraBoss = shuraDepth >= 1;
+    const isFinalAct = actIndex >= ACTS.length - 1 || isShuraBoss;
     const bonusRelic = this.currentPayload?.relic || (this.currentPayload?.relicId ? getRelicById(this.currentPayload.relicId) : null);
     const jadeReward = this.currentPayload?.rewardJade ?? 0;
+    const nextShuraDepth = shuraDepth + 1;
 
     this.screenLayer.innerHTML = `
       <div class="hk-screen-backdrop">
         <div class="hk-modal is-narrow">
           <div class="hk-modal-header">
             <div class="hk-modal-title-group">
-              <div class="hk-seal is-gold">${isFinalAct ? '胜' : '破'}</div>
+              <div class="hk-seal is-gold">${isShuraBoss ? '罗' : (isFinalAct ? '胜' : '破')}</div>
               <div>
-                <h2 class="hk-modal-title">${isFinalAct ? '白昼终章 · 断风证道' : `第 ${actIndex + 1} 幕 · 幕主已斩`}</h2>
+                <h2 class="hk-modal-title">${isShuraBoss ? `修罗 S${shuraDepth} · 幕主已斩` : (isFinalAct ? '白昼终章 · 断风证道' : `第 ${actIndex + 1} 幕 · 幕主已斩`)}</h2>
                 <div class="hk-modal-subtitle">${uiEscapeHtml(actInfo?.bossName || '幕主')} 败走 · ${uiEscapeHtml(actInfo?.name || '')}</div>
               </div>
             </div>
@@ -2751,7 +3036,9 @@ export class UIManager {
               <div class="hk-seal is-lg is-gold">${isFinalAct ? '圣' : '印'}</div>
               <div>
                 <div class="hk-serif" style="font-size:1.2em;font-weight:700;color:var(--ink-deep);">
-                  ${isFinalAct ? '云海白玉天坛已归清朗，是否继续踏入无尽修罗？' : '剑势澄明，整装迈向下一重天光。'}
+                  ${isShuraBoss
+                    ? `修罗第 ${shuraDepth} 重幕主伏诛，是否再颁律令晋升修罗 S${nextShuraDepth}？`
+                    : (isFinalAct ? '云海白玉天坛已归清朗，是否继续踏入无尽修罗？' : '剑势澄明，整装迈向下一重天光。')}
                 </div>
                 <div class="hk-muted" style="font-size:0.88em;margin-top:4px;">
                   本次斩获玉魂 <strong style="color:var(--jade);">+${jadeReward}</strong>
@@ -2776,7 +3063,7 @@ export class UIManager {
           <div class="hk-modal-footer" style="justify-content:flex-end;">
             ${isFinalAct
               ? `<button class="hk-btn" data-action="finish-run">归刃结算</button>
-                 <button class="hk-btn hk-btn-primary hk-btn-lg" data-action="enter-shura">踏入无尽修罗</button>`
+                 <button class="hk-btn ${isShuraBoss ? 'hk-btn-gold' : 'hk-btn-primary'} hk-btn-lg" data-action="enter-shura">${isShuraBoss ? `晋升修罗 S${nextShuraDepth} · 择令` : '踏入无尽修罗'}</button>`
               : `<button class="hk-btn hk-btn-primary hk-btn-lg" data-action="next-act">前往下一幕</button>`
             }
           </div>
@@ -2828,6 +3115,7 @@ export class UIManager {
     this.tooltipData.clear();
     const perks = uiGetRunPerkList(run);
     const relics = uiGetRunRelicList(run);
+    const activeEdicts = shuraDepth > 0 ? uiResolveEdictList(run?.activeEdicts) : [];
     const weapon = run?.weapon || getWeaponById(run?.weaponId || this.selectedWeaponId);
 
     const perkChipsHtml = perks.length
@@ -2864,7 +3152,7 @@ export class UIManager {
               <div>
                 <h2 class="hk-modal-title">${victory ? (shuraDepth > 0 ? '修罗终章' : '破妄证道') : '刃折樱庭'}</h2>
                 <div class="hk-modal-subtitle">
-                  抵达第 ${actIndex + 1} 幕${shuraDepth > 0 ? ` · 无尽修罗第 ${shuraDepth} 重` : ''} · 佩刀「${uiEscapeHtml(weapon?.name || '雪走')}」
+                  抵达第 ${actIndex + 1} 幕${shuraDepth > 0 ? ` · 无尽修罗 S${shuraDepth}` : ''} · 佩刀「${uiEscapeHtml(weapon?.name || '雪走')}」
                 </div>
               </div>
             </div>
@@ -2908,6 +3196,16 @@ export class UIManager {
             </div>
             <div class="hk-build-panel">
               <div class="hk-sidebar-section-title">本局构筑一览</div>
+              ${activeEdicts.length > 0
+                ? `<div class="hk-chip-row" style="margin-bottom:8px;">
+                     ${activeEdicts.map((ed) => {
+                       const tone = uiGetEdictTone(ed.id);
+                       const cls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+                       return `<span class="hk-shura-edict-chip ${cls}" title="${uiEscapeHtml(ed.desc || ed.risk || '')}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
+                     }).join('')}
+                   </div>`
+                : ''
+              }
               <div class="hk-chip-row" style="margin-bottom:8px;">${perkChipsHtml}</div>
               <div class="hk-chip-row">${relicChipsHtml}</div>
             </div>
@@ -2937,8 +3235,13 @@ export class UIManager {
     this.screenLayer.querySelector('[data-action="summary-again"]').addEventListener('click', () => {
       this._playCardSelect();
       const wid = run?.weaponId || this.selectedWeaponId;
-      if (this.game?.startAdventure) this.game.startAdventure(wid);
-      else if (this.game?.runManager?.startNewRun) this.game.runManager.startNewRun(wid);
+      if (run?.startedInShura || shuraDepth > 0) {
+        if (this.game?.startShura) this.game.startShura(wid);
+        else if (this.game?.runManager?.startNewRun) this.game.runManager.startNewRun(wid, { endless: true });
+      } else {
+        if (this.game?.startAdventure) this.game.startAdventure(wid);
+        else if (this.game?.runManager?.startNewRun) this.game.runManager.startNewRun(wid);
+      }
     });
   }
 }

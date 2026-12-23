@@ -17,6 +17,8 @@ import {
   drawBoss,
   drawProjectile,
   drawProp,
+  drawShuraTethers,
+  drawShuraBeacons,
   updateProceduralGait
 } from '../render/sprites.js';
 import { createPlayer, updatePlayer, bufferPlayerAction } from '../gameplay/player.js';
@@ -26,7 +28,9 @@ import {
   performPlayerSlash,
   performPlayerIai,
   updateDelayedCuts,
-  updateCombatExtras
+  updateCombatExtras,
+  hasShuraEdict,
+  spawnShuraBeacon
 } from '../gameplay/combat.js';
 import { UIManager } from '../ui/uiManager.js';
 import { RunManager } from './runManager.js';
@@ -42,6 +46,15 @@ function createInitialState(save, audio, vfx, env, ui, runManager) {
     themeId: 'act1_sakura',
     actIndex: 0,
     shuraDepth: 0,
+    activeEdicts: [],
+    shuraBeacons: [],
+    shuraEdictChoices: [],
+    encounterMeta: null,
+    reinforceGraceSec: 0,
+    reinforceTimer: 0,
+    beaconInterval: 0,
+    shuraBeaconTimer: 0,
+    _beaconToggle: 0,
     silver: 0,
     jadeSouls: save?.jadeSouls || 0,
     wave: 1,
@@ -183,6 +196,9 @@ export class HakujuGame {
     this._touchDetected = false;
     this._usingMouseAim = !this._detectInitialTouchCapable();
     this._lastTouchEventMs = 0;
+    this._lastTapEndMs = 0;
+    this._lastTapEndX = 0;
+    this._lastTapEndY = 0;
     this._touchAimTarget = null;
     this.touchControls = null;
 
@@ -314,6 +330,17 @@ export class HakujuGame {
     return nextMode;
   }
 
+  setJoystickMode(mode) {
+    const nextMode = mode === 'fixed' ? 'fixed' : 'dynamic';
+    if (!this.save) this.save = loadSave();
+    if (!this.save.settings) this.save.settings = {};
+    this.save.settings.joystickMode = nextMode;
+    saveData(this.save);
+    this.touchControls?.setJoystickMode?.(nextMode);
+    this.touchControls?.syncVisuals?.(this.state);
+    return nextMode;
+  }
+
   _unlockAudioOnce() {
     if (this._audioUnlocked) return;
     this._audioUnlocked = true;
@@ -358,6 +385,7 @@ export class HakujuGame {
     }
 
     this._syncTouchBodyClass();
+    this.touchControls?.setJoystickMode?.(this.save?.settings?.joystickMode === 'fixed' ? 'fixed' : 'dynamic');
     this.touchControls?.syncVisuals?.(this.state);
   }
 
@@ -372,16 +400,54 @@ export class HakujuGame {
     if (this._boundEvents || typeof window === 'undefined') return;
     this._boundEvents = true;
 
-    this._onResize = () => this._resize();
+    this._onResize = () => {
+      this._resize();
+      this.touchControls?.onViewportResize?.();
+    };
     this._onOrientationChange = () => {
       this._resize();
+      this.touchControls?.onViewportResize?.();
       if (this._orientationTimer !== null) {
         clearTimeout(this._orientationTimer);
       }
       this._orientationTimer = setTimeout(() => {
         this._orientationTimer = null;
         this._resize();
+        this.touchControls?.onViewportResize?.();
       }, 140);
+    };
+
+    this._onDblClickBlock = (e) => {
+      const tag = e?.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e && e.cancelable) e.preventDefault();
+    };
+
+    this._onGestureBlock = (e) => {
+      if (e && e.cancelable) e.preventDefault();
+    };
+
+    this._onTouchEndZoomGuard = (e) => {
+      if (!e || (e.touches && e.touches.length > 0)) return;
+      const target = e.target;
+      if (target && typeof target.closest === 'function') {
+        if (target.closest('#touch-controls-root')) return;
+        if (target.closest('button, a, input, select, textarea, label, [role="button"], [data-node-id], [data-pick-perk], [data-shura-edict], [data-select-weapon], [data-unlock-weapon]')) {
+          return;
+        }
+      }
+      const ch = e.changedTouches && e.changedTouches[0];
+      const now = this._nowMs();
+      const x = ch ? ch.clientX : 0;
+      const y = ch ? ch.clientY : 0;
+      const dt = now - (this._lastTapEndMs || 0);
+      const moved = Math.hypot(x - (this._lastTapEndX || 0), y - (this._lastTapEndY || 0));
+      if (dt > 0 && dt <= 320 && moved < 32 && e.cancelable) {
+        e.preventDefault();
+      }
+      this._lastTapEndMs = now;
+      this._lastTapEndX = x;
+      this._lastTapEndY = y;
     };
 
     this._onTouchStartUnlock = () => {
@@ -580,6 +646,15 @@ export class HakujuGame {
     window.addEventListener('blur', this._onBlur);
     this.canvas.addEventListener('mousedown', this._onMouseDown);
     this.canvas.addEventListener('contextmenu', this._onContextMenu);
+    this.canvas.addEventListener('dblclick', this._onDblClickBlock);
+    if (this.uiRoot) {
+      this.uiRoot.addEventListener('dblclick', this._onDblClickBlock);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('touchend', this._onTouchEndZoomGuard, { passive: false });
+      document.addEventListener('gesturestart', this._onGestureBlock, { passive: false });
+      document.addEventListener('gesturechange', this._onGestureBlock, { passive: false });
+    }
   }
 
   _unbindInputs() {
@@ -605,6 +680,15 @@ export class HakujuGame {
     if (this.canvas) {
       this.canvas.removeEventListener('mousedown', this._onMouseDown);
       this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+      this.canvas.removeEventListener('dblclick', this._onDblClickBlock);
+    }
+    if (this.uiRoot) {
+      this.uiRoot.removeEventListener('dblclick', this._onDblClickBlock);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('touchend', this._onTouchEndZoomGuard);
+      document.removeEventListener('gesturestart', this._onGestureBlock);
+      document.removeEventListener('gesturechange', this._onGestureBlock);
     }
   }
 
@@ -648,6 +732,7 @@ export class HakujuGame {
       this._usingMouseAim = false;
     }
     this._syncTouchBodyClass();
+    this.touchControls?.setJoystickMode?.(settings.joystickMode === 'fixed' ? 'fixed' : 'dynamic');
     this.touchControls?.syncVisuals?.(this.state);
   }
 
@@ -690,6 +775,16 @@ export class HakujuGame {
     this.runManager.startNewRun(weaponId);
   }
 
+  startShura(weaponId = 'yukibashiri') {
+    this._unlockAudioOnce();
+    this._lastWeaponId = weaponId;
+    this.runManager.startNewRun(weaponId, { endless: true });
+  }
+
+  selectShuraEdict(edictId) {
+    return this.runManager.applyShuraEdict(edictId);
+  }
+
   startDojo(weaponId = 'yukibashiri') {
     this._unlockAudioOnce();
     this._lastWeaponId = weaponId;
@@ -701,6 +796,8 @@ export class HakujuGame {
     const wid = this.run?.weaponId || this._lastWeaponId || 'yukibashiri';
     if (this.run?.mode === 'dojo') {
       this.runManager.startDojo(wid);
+    } else if (this.run?.startedInShura || (this.run?.shuraDepth || 0) >= 1) {
+      this.runManager.startNewRun(wid, { endless: true });
     } else {
       this.runManager.startNewRun(wid);
     }
@@ -726,6 +823,16 @@ export class HakujuGame {
     this.state.orbitSwords = [];
     this.state.taijiArrays = [];
     this.state.lotusMarks = [];
+    this.state.shuraDepth = 0;
+    this.state.activeEdicts = [];
+    this.state.shuraBeacons = [];
+    this.state.shuraEdictChoices = [];
+    this.state.encounterMeta = null;
+    this.state.reinforceGraceSec = 0;
+    this.state.reinforceTimer = 0;
+    this.state.beaconInterval = 0;
+    this.state.shuraBeaconTimer = 0;
+    this.state._beaconToggle = 0;
     this.state.themeId = 'act1_sakura';
     this.env.setTheme('act1_sakura');
     this.vfx.resetForRoom('act1_sakura');
@@ -983,6 +1090,40 @@ export class HakujuGame {
       return stickAngle;
     }
     return Number.isFinite(player.aimAngle) ? player.aimAngle : (player.facing < 0 ? Math.PI : 0);
+  }
+
+  _pickShuraBeaconPoint(player, existingBeacons = []) {
+    const minX = ARENA.MARGIN + 110;
+    const maxX = ARENA.W - ARENA.MARGIN - 110;
+    const minY = ARENA.MARGIN + 110;
+    const maxY = ARENA.H - ARENA.MARGIN - 110;
+    const px = player ? player.x : ARENA.W * 0.5;
+    const py = player ? player.y : ARENA.H * 0.5;
+    let best = { x: minX + 120, y: minY + 120 };
+    let bestScore = -1;
+    for (let i = 0; i < 24; i++) {
+      const x = Math.round(minX + Math.random() * (maxX - minX));
+      const y = Math.round(minY + Math.random() * (maxY - minY));
+      const dP = dist(x, y, px, py);
+      let minOther = 9999;
+      if (Array.isArray(existingBeacons)) {
+        for (let j = 0; j < existingBeacons.length; j++) {
+          const b = existingBeacons[j];
+          if (b && !b.broken && !b.destroyed) {
+            minOther = Math.min(minOther, dist(x, y, b.x, b.y));
+          }
+        }
+      }
+      if (dP >= 150 && minOther >= 110) {
+        return { x, y };
+      }
+      const score = Math.min(dP, 180) + Math.min(minOther, 140) * 1.2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x, y };
+      }
+    }
+    return best;
   }
 
   _updateShakeAndFlashes(realDt) {
@@ -1280,13 +1421,49 @@ export class HakujuGame {
       }
     }
 
-    // Update enemies, boss, projectiles, and combat extras (ink clones, orbit swords, taiji arrays)
+    // Update enemies, boss, projectiles, and combat extras (ink clones, orbit swords, taiji arrays, shura beacons)
     updateEnemies(st, simDt, this.timeSec);
     if (st.boss && !st.boss.dead) {
       updateBoss(st.boss, st, simDt, this.timeSec);
     }
     updateProjectiles(st, simDt, this.timeSec);
     updateCombatExtras(st, simDt, this.timeSec);
+
+    // Interactive Shura Endless dynamics: wave reinforcement pressure & spawnable spirit beacons
+    if (
+      run.mode !== 'dojo'
+      && !run.roomCleared
+      && !run.finished
+      && (st.shuraDepth || 0) >= 1
+      && (run.currentNodeType === 'combat' || run.currentNodeType === 'elite')
+    ) {
+      if ((st.reinforceGraceSec || 0) > 0 && run.waveIndex + 1 < (run.currentWaves?.length || 0)) {
+        const accel = hasShuraEdict(st, 'edict_relentless_tide') ? 1.25 : 1.0;
+        st.reinforceTimer = (st.reinforceTimer || 0) + simDt * accel;
+        if (st.reinforceTimer >= st.reinforceGraceSec) {
+          this.runManager.spawnNextWaveEarly();
+        }
+      }
+
+      if ((st.beaconInterval || 0) > 0) {
+        st.shuraBeaconTimer = (st.shuraBeaconTimer ?? st.beaconInterval) - simDt;
+        const maxBeacons = hasShuraEdict(st, 'edict_thunder_altar') ? 3 : 2;
+        if (st.shuraBeaconTimer <= 0) {
+          const activeCount = Array.isArray(st.shuraBeacons) ? st.shuraBeacons.length : 0;
+          if (activeCount < maxBeacons) {
+            const pt = this._pickShuraBeaconPoint(player, st.shuraBeacons);
+            const preferThunder = hasShuraEdict(st, 'edict_thunder_altar');
+            st._beaconToggle = (st._beaconToggle || 0) + 1;
+            const kind = preferThunder
+              ? (st._beaconToggle % 3 === 0 ? 'sakura' : 'thunder')
+              : (st._beaconToggle % 2 === 1 ? 'thunder' : 'sakura');
+            spawnShuraBeacon(st, pt.x, pt.y, kind);
+            this.vfx.spawnFloatingText(pt.x, pt.y - 68, '灵柱降临·斩破夺势!', '#c49133', 1.18);
+          }
+          st.shuraBeaconTimer = st.beaconInterval;
+        }
+      }
+    }
 
     // Update VFX with full wind & particle physics
     this.vfx.update(simDt, dtClamped, false, st.themeId);
@@ -1815,6 +1992,7 @@ export class HakujuGame {
     // 3. World-space floor overlays & telegraphs
     if (this.phase === 'playing' || this.phase === 'paused') {
       this._renderGroundOverlays(ctx);
+      drawShuraTethers(ctx, st, this.timeSec);
     }
 
     // 4. Y-sorted entities (props, enemies, boss, player or title demo swordsman)
@@ -1866,8 +2044,9 @@ export class HakujuGame {
       drawList[i].fn();
     }
 
-    // 5. Projectiles (talismans, shurikens, sword waves, feathers)
+    // 5. Shura interactive shrine pillars & projectiles
     if (this.phase === 'playing' || this.phase === 'paused') {
+      drawShuraBeacons(ctx, st, this.timeSec);
       for (let i = 0; i < st.projectiles.length; i++) {
         drawProjectile(ctx, st.projectiles[i], this.timeSec);
       }

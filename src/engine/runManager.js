@@ -24,7 +24,9 @@ import {
 import {
   ACTS,
   generateActMap,
-  getEncounterConfig
+  getEncounterConfig,
+  getShuraEdictById,
+  rollShuraEdictChoices
 } from '../data/stages.js';
 import { createPlayer } from '../gameplay/player.js';
 import { initRoomCombatBuffs } from '../gameplay/combat.js';
@@ -118,8 +120,10 @@ function pickSpawnPoint(player, existingPositions, minPlayerDist = 215) {
   return best;
 }
 
-export function createRunState(weaponId, save, mode = 'adventure') {
+export function createRunState(weaponId, save, mode = 'adventure', opts = {}) {
   const safeMode = mode === 'dojo' ? 'dojo' : 'adventure';
+  const startEndless = safeMode !== 'dojo' && Boolean(opts?.endless || (opts?.shuraDepth ?? 0) >= 1);
+  const shuraDepth = startEndless ? Math.max(1, Math.floor(Number(opts?.shuraDepth) || 1)) : 0;
   const weapon = getWeaponById(weaponId);
   const metaBonuses = getMetaBonuses(save);
   const player = createPlayer(weapon, metaBonuses);
@@ -131,21 +135,26 @@ export function createRunState(weaponId, save, mode = 'adventure') {
   player.postureDmgMult = metaBonuses.postureDmgMult;
   player.iaiCooldownMult = Number((1 / Math.max(0.5, metaBonuses.iaiRechargeMult)).toFixed(4));
 
-  const actMap = safeMode === 'dojo' ? [] : generateActMap(0, 0);
+  const actMap = safeMode === 'dojo' ? [] : generateActMap(0, shuraDepth);
   const reachableNodeIds = safeMode === 'dojo'
     ? []
     : actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
-  const startSilver = safeMode === 'dojo' ? 999 : (20 + (metaBonuses.startSilver || 0));
+  const startSilver = safeMode === 'dojo' ? 999 : (20 + (metaBonuses.startSilver || 0) + (startEndless ? 60 : 0));
 
   const run = {
     mode: safeMode,
+    startedInShura: startEndless,
     weaponId: weapon.id,
     weapon,
     baseMetaBonuses: { ...metaBonuses },
     metaBonuses: { ...metaBonuses },
     actIndex: 0,
-    shuraDepth: 0,
+    shuraDepth,
+    activeEdicts: [],
+    shuraEdictChoices: [],
+    encounterMeta: null,
+    shuraRoomsCleared: 0,
     actMap,
     currentNodeId: null,
     currentNodeCol: 0,
@@ -196,6 +205,8 @@ export function createRunState(weaponId, save, mode = 'adventure') {
       parries: 0,
       maxCombo: 0,
       roomsCleared: 0,
+      shuraDepth,
+      shuraRoomsCleared: 0,
       silverEarned: 0,
       jadeEarned: 0,
       durationSec: 0
@@ -222,9 +233,17 @@ export class RunManager {
       discoveredPerks: [],
       discoveredRelics: [],
       defeatedEnemies: {},
-      stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0 },
-      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, keybindPreset: 'modern' }
+      stats: { runs: 0, clears: 0, bestWave: 0, bestCombo: 0, totalKills: 0, totalParries: 0, bestShuraDepth: 0, bestShuraFloor: 0 },
+      settings: { muted: false, masterVol: 0.75, bgmVol: 0.45, screenShake: 1.0, showHints: true, touchControlsMode: 'auto', joystickMode: 'dynamic', keybindPreset: 'modern' }
     };
+  }
+
+  _updateShuraRecords() {
+    if (!this.run || this.run.mode === 'dojo' || (this.run.shuraDepth || 0) <= 0) return;
+    const save = this._getSave();
+    if (!save.stats) return;
+    save.stats.bestShuraDepth = Math.max(save.stats.bestShuraDepth || 0, this.run.shuraDepth || 0);
+    save.stats.bestShuraFloor = Math.max(save.stats.bestShuraFloor || 0, this.run.shuraRoomsCleared || 0);
   }
 
   _persistSave() {
@@ -311,6 +330,8 @@ export class RunManager {
     this.run.stats.maxCombo = this.run.maxCombo;
     this.run.stats.bestCombo = this.run.maxCombo;
     this.run.stats.roomsCleared = this.run.roomsCleared;
+    this.run.stats.shuraDepth = this.run.shuraDepth || 0;
+    this.run.stats.shuraRoomsCleared = this.run.shuraRoomsCleared || 0;
     this.run.stats.durationSec = Math.floor(this.run.elapsedSec);
   }
 
@@ -371,7 +392,16 @@ export class RunManager {
     state.mode = run.mode;
     state.themeId = themeId;
     state.actIndex = run.actIndex;
-    state.shuraDepth = run.shuraDepth;
+    state.shuraDepth = run.shuraDepth || 0;
+    state.activeEdicts = Array.isArray(run.activeEdicts) ? run.activeEdicts.slice() : [];
+    state.shuraEdictChoices = Array.isArray(run.shuraEdictChoices) ? run.shuraEdictChoices.slice() : [];
+    state.encounterMeta = run.encounterMeta ? { ...run.encounterMeta } : null;
+    state.shuraBeacons = [];
+    state.reinforceGraceSec = 0;
+    state.reinforceTimer = 0;
+    state.beaconInterval = 0;
+    state.shuraBeaconTimer = 0;
+    state._beaconToggle = 0;
     state.silver = run.silver;
     state.jadeSouls = this._getSave().jadeSouls || 0;
     state.shakeScale = clamp(this._getSave().settings?.screenShake ?? 1.0, 0, 1.8);
@@ -445,13 +475,21 @@ export class RunManager {
     if (!this.run) return '晨雾樱庭';
     if (this.run.mode === 'dojo') return '演武道场 · 自由演练';
     const act = ACTS[((this.run.actIndex % ACTS.length) + ACTS.length) % ACTS.length] || ACTS[0];
-    const shuraTag = this.run.shuraDepth > 0 ? ` · 修罗${this.run.shuraDepth}` : '';
+    const colLabel = `第 ${(this.run.currentNodeCol ?? 0) + 1} 层`;
+    if (this.run.shuraDepth >= 1) {
+      if (this.run.currentNodeType === 'boss') {
+        return `修罗 S${this.run.shuraDepth} · ${act.name} · 幕主`;
+      }
+      const prefix = this.run.currentNodeType === 'elite' ? ' · 精锐' : '';
+      const w = Math.min(Math.max(1, this.run.waveIndex + 1), Math.max(1, this.run.totalWaves || 1));
+      return `修罗 S${this.run.shuraDepth} · ${act.name}${prefix} · ${colLabel} (${w}/${Math.max(1, this.run.totalWaves || 1)})`;
+    }
     if (this.run.currentNodeType === 'boss') {
-      return `${act.name}${shuraTag} · 幕主战`;
+      return `${act.name} · 幕主战`;
     }
     const prefix = this.run.currentNodeType === 'elite' ? ' · 精锐' : '';
     const w = Math.min(Math.max(1, this.run.waveIndex + 1), Math.max(1, this.run.totalWaves || 1));
-    return `${act.name}${shuraTag}${prefix} · 波次 ${w}/${Math.max(1, this.run.totalWaves || 1)}`;
+    return `${act.name}${prefix} · 波次 ${w}/${Math.max(1, this.run.totalWaves || 1)}`;
   }
 
   _queueWaveSpawns(waveDefs) {
@@ -478,6 +516,7 @@ export class RunManager {
           y: pt.y,
           actScale,
           eliteAffix: group.eliteAffix || null,
+          secondaryAffix: group.secondaryAffix || null,
           timer: 0.45 + (spawnedNow.length % 4) * 0.04,
           maxTimer: 0.45,
           radius: group.type === 'samurai' || group.type === 'monk' ? 30 : 24
@@ -497,7 +536,11 @@ export class RunManager {
       sp.timer -= dt;
       if (sp.timer <= 0) {
         state.pendingSpawns.splice(i, 1);
-        const enemy = spawnEnemy(sp.type, sp.x, sp.y, sp.actScale, sp.eliteAffix);
+        const enemy = spawnEnemy(sp.type, sp.x, sp.y, sp.actScale, sp.eliteAffix, {
+          shuraDepth: state.shuraDepth || 0,
+          secondaryAffix: sp.secondaryAffix || null,
+          activeEdicts: state.activeEdicts || []
+        });
         if (enemy) {
           state.enemies.push(enemy);
           this.game?.vfx?.spawnShockwave?.(sp.x, sp.y, sp.radius * 2.1, sp.eliteAffix ? '#dc4a4a' : '#e59ab4', 2.8);
@@ -505,6 +548,29 @@ export class RunManager {
         }
       }
     }
+  }
+
+  spawnNextWaveEarly() {
+    const state = this.game?.state;
+    const run = this.run;
+    if (!state || !run || run.roomCleared || run.finished) return false;
+    if (run.mode === 'dojo' || (run.currentNodeType !== 'combat' && run.currentNodeType !== 'elite')) return false;
+    if (run.waveIndex + 1 >= run.currentWaves.length) return false;
+
+    run.waveIndex += 1;
+    state.wave = run.waveIndex + 1;
+    state.reinforceTimer = 0;
+    state.roomLabel = this._buildRoomLabel();
+    this._queueWaveSpawns(run.currentWaves[run.waveIndex]);
+    this.game?.audio?.playThunderDrumWarning?.();
+    this.game?.vfx?.spawnFloatingText?.(
+      run.player ? run.player.x : ARENA.W * 0.5,
+      (run.player ? run.player.y : ARENA.H * 0.5) - 54,
+      '修罗增援!',
+      '#dc4a4a',
+      1.32
+    );
+    return true;
   }
 
   checkWaveAndRoomProgress() {
@@ -529,29 +595,70 @@ export class RunManager {
 
     if (aliveEnemies.length === 0 && pendingCount === 0) {
       if (run.waveIndex + 1 < run.currentWaves.length) {
+        const wasEarlyClear = (run.shuraDepth || 0) >= 1
+          && (state.reinforceGraceSec || 0) > 0
+          && (state.reinforceTimer || 0) < state.reinforceGraceSec;
         run.waveIndex += 1;
         state.wave = run.waveIndex + 1;
+        state.reinforceTimer = 0;
         state.roomLabel = this._buildRoomLabel();
         this._queueWaveSpawns(run.currentWaves[run.waveIndex]);
-        this.game?.vfx?.spawnFloatingText?.(
-          run.player ? run.player.x : ARENA.W * 0.5,
-          (run.player ? run.player.y : ARENA.H * 0.5) - 42,
-          `第 ${run.waveIndex + 1} 波`,
-          '#3b6ea8',
-          1.25
-        );
+        if (wasEarlyClear) {
+          state.combo = (state.combo || 0) + 2;
+          if (state.player) {
+            state.player.iaiCooldownTimer = Math.max(0, (state.player.iaiCooldownTimer || 0) - 0.8);
+          }
+          run.silver += 10;
+          run.silverEarned += 10;
+          this.game?.vfx?.spawnFloatingText?.(
+            run.player ? run.player.x : ARENA.W * 0.5,
+            (run.player ? run.player.y : ARENA.H * 0.5) - 46,
+            '速斩先机!',
+            '#c49133',
+            1.28
+          );
+        } else {
+          this.game?.vfx?.spawnFloatingText?.(
+            run.player ? run.player.x : ARENA.W * 0.5,
+            (run.player ? run.player.y : ARENA.H * 0.5) - 42,
+            `第 ${run.waveIndex + 1} 波`,
+            '#3b6ea8',
+            1.25
+          );
+        }
       } else {
         this.onRoomCleared();
       }
     }
   }
 
-  startNewRun(weaponId = 'yukibashiri') {
+  startNewRun(weaponId = 'yukibashiri', opts = {}) {
     const save = this._getSave();
-    this.run = createRunState(weaponId, save, 'adventure');
+    this.run = createRunState(weaponId, save, 'adventure', opts);
     const themeId = getActThemeId(0);
     this._bindStateForRoom(themeId, false);
     this._syncPlayerFromRun();
+
+    if (this.run.shuraDepth >= 1) {
+      this._updateShuraRecords();
+      this._persistSave();
+      const choices = rollShuraEdictChoices(this.run.activeEdicts, 3);
+      this.run.shuraEdictChoices = choices;
+      if (this.game?.state) {
+        this.game.state.shuraEdictChoices = choices.slice();
+      }
+      if (choices.length > 0) {
+        this.game?.setPhase?.('modal');
+        this.game?.audio?.setBgmMode?.('menu');
+        this.game?.ui?.showToast?.(`已直入无尽修罗 S${this.run.shuraDepth}`, 'vermilion');
+        this.game?.ui?.showScreen?.('shura_edict', {
+          run: this.run,
+          shuraDepth: this.run.shuraDepth,
+          choices
+        });
+        return this.run;
+      }
+    }
 
     this.game?.setPhase?.('map');
     this.game?.audio?.setBgmMode?.('menu');
@@ -563,6 +670,35 @@ export class RunManager {
       reachableIds: this.run.reachableNodeIds
     });
     return this.run;
+  }
+
+  applyShuraEdict(edictId) {
+    const run = this.run;
+    if (!run) return false;
+    const edict = getShuraEdictById(edictId);
+    if (!edict) return false;
+    if (!Array.isArray(run.activeEdicts)) run.activeEdicts = [];
+    if (!run.activeEdicts.includes(edict.id)) {
+      run.activeEdicts.push(edict.id);
+    }
+    run.shuraEdictChoices = [];
+    if (this.game?.state) {
+      this.game.state.activeEdicts = run.activeEdicts.slice();
+      this.game.state.shuraEdictChoices = [];
+    }
+    this._updateShuraRecords();
+    this._persistSave();
+    this.game?.ui?.showToast?.(`颁下修罗律令「${edict.title || edict.name}」`, 'gold');
+    this.game?.setPhase?.('map');
+    this.game?.audio?.setBgmMode?.('menu');
+    this.game?.ui?.showScreen?.('map', {
+      run,
+      actIndex: run.actIndex,
+      map: run.actMap,
+      currentNodeId: run.currentNodeId,
+      reachableIds: run.reachableNodeIds
+    });
+    return true;
   }
 
   startDojo(weaponId = 'yukibashiri') {
@@ -610,6 +746,7 @@ export class RunManager {
       state.telegraphs = [];
       state.delayedBlasts = [];
       state.lotusMarks = [];
+      state.shuraBeacons = [];
       state.combo = 0;
       this.run.combo = 0;
       if (this.run.player) {
@@ -760,7 +897,15 @@ export class RunManager {
     run.pendingPerkChoices = [];
 
     const themeId = getActThemeId(run.actIndex);
-    const enc = getEncounterConfig(run.actIndex, node.col ?? 0, node.type, run.shuraDepth);
+    const enc = getEncounterConfig(run.actIndex, node.col ?? 0, node.type, run.shuraDepth, run.activeEdicts || []);
+    run.encounterMeta = {
+      shuraDepth: enc.shuraDepth || 0,
+      beaconInterval: enc.beaconInterval || 0,
+      reinforceGraceSec: enc.reinforceGraceSec || 0,
+      shuraSilverMult: enc.shuraSilverMult || 1,
+      shuraJadeBonus: enc.shuraJadeBonus || 0,
+      activeEdicts: Array.isArray(enc.activeEdicts) ? enc.activeEdicts.slice() : []
+    };
     run.roomRewardSilver = enc.rewardSilver || 0;
     run.roomRewardJade = enc.rewardJade || 0;
 
@@ -806,13 +951,20 @@ export class RunManager {
       if (state) {
         state.props = (enc.props || []).map((p, i) => createPropEntity(p, i));
         const act = ACTS[((run.actIndex % ACTS.length) + ACTS.length) % ACTS.length] || ACTS[0];
-        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6));
+        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6), {
+          shuraDepth: run.shuraDepth || 0,
+          activeEdicts: run.activeEdicts || []
+        });
         if (boss) {
           boss.x = ARENA.W * 0.5;
           boss.y = ARENA.H * 0.3;
           state.boss = boss;
           run.boss = boss;
         }
+        state.beaconInterval = enc.beaconInterval || 0;
+        state.shuraBeaconTimer = enc.beaconInterval > 0 ? enc.beaconInterval * 0.7 : 0;
+        state.reinforceGraceSec = 0;
+        state.reinforceTimer = 0;
       }
       this.game?.setPhase?.('playing');
       this.game?.audio?.setBgmMode?.('boss');
@@ -833,6 +985,11 @@ export class RunManager {
       state.props = (enc.props || []).map((p, i) => createPropEntity(p, i));
       state.wave = 1;
       state.totalWaves = run.totalWaves;
+      state.reinforceGraceSec = enc.reinforceGraceSec || 0;
+      state.reinforceTimer = 0;
+      state.beaconInterval = enc.beaconInterval || 0;
+      state.shuraBeaconTimer = enc.beaconInterval > 0 ? enc.beaconInterval * 0.55 : 0;
+      state.shuraBeacons = [];
       state.roomLabel = this._buildRoomLabel();
     }
     if (run.currentWaves.length > 0) {
@@ -859,12 +1016,22 @@ export class RunManager {
     if (!run || run.roomCleared) return;
     run.roomCleared = true;
     run.roomsCleared += 1;
+    if ((run.shuraDepth || 0) >= 1) {
+      run.shuraRoomsCleared = (run.shuraRoomsCleared || 0) + 1;
+    }
     run.bestWave = Math.max(run.bestWave, run.roomsCleared);
+
+    if (this.game?.state) {
+      this.game.state.shuraBeacons = [];
+      this.game.state.reinforceTimer = 0;
+      this.game.state.shuraBeaconTimer = 0;
+    }
 
     const save = this._getSave();
     if (save.stats) {
       save.stats.bestWave = Math.max(save.stats.bestWave || 0, run.bestWave);
     }
+    this._updateShuraRecords();
 
     this._markCurrentNodeCleared();
 
@@ -1229,19 +1396,21 @@ export class RunManager {
   enterShuraEndless() {
     const run = this.run;
     if (!run) return;
-    run.shuraDepth += 1;
+    run.shuraDepth = (run.shuraDepth || 0) + 1;
     run.actIndex = (run.actIndex + 1) % ACTS.length;
     run.roomCleared = false;
     run.currentNodeId = null;
     run.currentNodeCol = 0;
     run.currentNodeType = null;
+    run.encounterMeta = null;
     run.actMap = generateActMap(run.actIndex, run.shuraDepth);
     run.reachableNodeIds = run.actMap.filter((n) => n.col === 0 && !n.cleared).map((n) => n.id);
 
     const save = this._getSave();
     if (save.stats) {
       save.stats.bestShuraDepth = Math.max(save.stats.bestShuraDepth || 0, run.shuraDepth);
-      save.stats.clears = (save.stats.clears || 0) + (run.shuraDepth === 1 ? 1 : 0);
+      save.stats.bestShuraFloor = Math.max(save.stats.bestShuraFloor || 0, run.shuraRoomsCleared || 0);
+      save.stats.clears = (save.stats.clears || 0) + (run.shuraDepth === 1 && !run.startedInShura ? 1 : 0);
       this._persistSave();
     }
 
@@ -1250,11 +1419,24 @@ export class RunManager {
       this._syncRunFromPlayer();
     }
 
+    const choices = rollShuraEdictChoices(run.activeEdicts || [], 3);
+    run.shuraEdictChoices = choices;
     const themeId = getActThemeId(run.actIndex);
     this._bindStateForRoom(themeId, false);
-    this.game?.setPhase?.('map');
     this.game?.audio?.setBgmMode?.('menu');
-    this.game?.ui?.showToast?.(`已踏入无尽修罗 第 ${run.shuraDepth} 重`, 'vermilion');
+    this.game?.ui?.showToast?.(`已踏入无尽修罗 S${run.shuraDepth}`, 'vermilion');
+
+    if (choices.length > 0) {
+      this.game?.setPhase?.('modal');
+      this.game?.ui?.showScreen?.('shura_edict', {
+        run,
+        shuraDepth: run.shuraDepth,
+        choices
+      });
+      return;
+    }
+
+    this.game?.setPhase?.('map');
     this.game?.ui?.showScreen?.('map', {
       run,
       actIndex: run.actIndex,
@@ -1276,8 +1458,10 @@ export class RunManager {
     if (run.mode !== 'dojo') {
       const fluteSilver = run.relics.includes('bamboo_flute') ? 1.25 : 1;
       const fluteJade = run.relics.includes('bamboo_flute') ? 1.2 : 1;
-      const silverDrop = Math.round((enemy.isBoss ? 40 : (enemy.eliteAffix ? 14 : 6)) * fluteSilver);
-      const jadeDrop = Math.round((enemy.isBoss ? 18 : (enemy.eliteAffix ? 6 : 2)) * fluteJade);
+      const shuraSilverMult = run.encounterMeta?.shuraSilverMult || ((run.shuraDepth || 0) >= 1 ? (1 + run.shuraDepth * 0.25) : 1);
+      const shuraEliteJade = (run.shuraDepth || 0) >= 1 && (enemy.eliteAffix || enemy.isBoss) ? Math.min(4, run.shuraDepth) : 0;
+      const silverDrop = Math.round((enemy.isBoss ? 40 : (enemy.eliteAffix ? 14 : 6)) * fluteSilver * shuraSilverMult);
+      const jadeDrop = Math.round(((enemy.isBoss ? 18 : (enemy.eliteAffix ? 6 : 2)) + shuraEliteJade) * fluteJade);
       run.silver += silverDrop;
       run.silverEarned += silverDrop;
       run.jadeEarned += jadeDrop;
@@ -1328,6 +1512,7 @@ export class RunManager {
         save.stats.bestWave = Math.max(save.stats.bestWave || 0, run.bestWave, run.roomsCleared);
         save.stats.bestCombo = Math.max(save.stats.bestCombo || 0, run.maxCombo);
         save.stats.bestShuraDepth = Math.max(save.stats.bestShuraDepth || 0, run.shuraDepth);
+        save.stats.bestShuraFloor = Math.max(save.stats.bestShuraFloor || 0, run.shuraRoomsCleared || 0);
       }
       this._persistSave();
     }
