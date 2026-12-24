@@ -1255,6 +1255,14 @@ function target(a,t,d){
  if(a.guard)return ['guard',knot(...intercept[a.line||0])];
  if(a.charge)return ['charge',path(a.charge,[[0,...hold],[18,...high],[86,20,-205,-157,-8,-92,-7]])];
  const q=ready(a,t);
+ // At measure, draw the elbows in and let the blades cross above the wrists.
+ // Ease the change of guard even if the other fighter rushes into range.
+ const near=ease((235-d)/96);
+ a.close=mix(a.close??near,near,.24);
+ const w=a.close;
+ q[0]-=(a.seat?11:13)*w;q[1]+=(a.seat?9:7)*w;
+ q[2]=mix(q[2],(a.seat?-68:-63)+2*sin(t*.048),w);
+ q[3]-=3*w;q[5]-=4*w;
  if(a.walking){
   const u=a.walk*PI/52*a.facing*Math.sign(a.walking);
   q[6]+=16*cos(u);q[8]-=16*cos(u);q[7]-=max(0,-sin(u))*10;q[9]-=max(0,sin(u))*10;
@@ -1297,6 +1305,7 @@ function animate(g){
   const [name,q]=target(a,g.tick,g.distance);
   if(name!==a.state){
    a.state=name;a.from=old;a.blend=0;
+   if(name!=='idle'&&name!=='walk')a.close=undefined;
    a.duration=name==='guard'||name==='hit'?3:name==='riposte'?2:name==='idle'?9:5;
    if(['beat','block','bind','rebound','returnWave'].includes(name))a.duration=1
   }
