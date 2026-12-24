@@ -1,5 +1,6 @@
 import { ARENA, COMBAT_PHYSICS, ACT_THEMES } from '../core/constants.js';
 import { clamp, lerp, rand, pick, angleTo } from '../core/math.js';
+import { preloadVfxAssets, drawVfxSprite } from './vfxAssets.js';
 
 const VFX_DEFAULT_PALETTES = {
   act1_sakura: {
@@ -25,6 +26,66 @@ const VFX_DEFAULT_PALETTES = {
   }
 };
 
+// High-contrast daylight tri-layer palettes: dark/saturated base + rich pigment + hot white/gold core
+const SCHOOL_VFX_STYLES = {
+  wind: {
+    ink: '#173f3a',
+    base: '#227c6f',
+    mid: '#52c4ad',
+    core: '#f2fffb',
+    flare: '#a8ffeb',
+    accentTex: 'twirl_01'
+  },
+  iai: {
+    ink: '#281720',
+    base: '#c9343c',
+    mid: '#ff6e54',
+    core: '#fff8e8',
+    flare: '#ffd478',
+    accentTex: 'trace_01'
+  },
+  thunder: {
+    ink: '#13284a',
+    base: '#2667b8',
+    mid: '#58b4ff',
+    core: '#f2fbff',
+    flare: '#b8e8ff',
+    accentTex: 'spark_01'
+  },
+  crimson: {
+    ink: '#3a1426',
+    base: '#c83268',
+    mid: '#ff74a4',
+    core: '#fff0f6',
+    flare: '#ff9ec2',
+    accentTex: 'star_04'
+  },
+  ink: {
+    ink: '#141a24',
+    base: '#2c3a4f',
+    mid: '#647791',
+    core: '#f5f7fa',
+    flare: '#d4e2f5',
+    accentTex: 'scorch_01'
+  },
+  heavy: {
+    ink: '#382210',
+    base: '#b8681c',
+    mid: '#f0a636',
+    core: '#fff9df',
+    flare: '#ffcf5c',
+    accentTex: 'scorch_02'
+  },
+  default: {
+    ink: '#232c3b',
+    base: '#4b6584',
+    mid: '#eef4fa',
+    core: '#ffffff',
+    flare: '#fff3cf',
+    accentTex: null
+  }
+};
+
 function resolveThemePalette(themeId) {
   const fallback = VFX_DEFAULT_PALETTES[themeId] || VFX_DEFAULT_PALETTES.act1_sakura;
   const external = ACT_THEMES && ACT_THEMES[themeId] ? ACT_THEMES[themeId] : null;
@@ -42,22 +103,56 @@ function resolveThemePalette(themeId) {
   };
 }
 
+function resolveSlashStyle(sl) {
+  if (sl.school && SCHOOL_VFX_STYLES[sl.school]) {
+    return SCHOOL_VFX_STYLES[sl.school];
+  }
+  if (sl.isChargedHeavy) return SCHOOL_VFX_STYLES.heavy;
+  if (sl.isCrit) return SCHOOL_VFX_STYLES.iai;
+  if (sl.heavy) return SCHOOL_VFX_STYLES.iai;
+  return SCHOOL_VFX_STYLES.default;
+}
+
 function getSlashProgress(sl) {
   if (typeof sl.t === 'number') return clamp(sl.t, 0, 1);
   const dur = Math.max(0.001, sl.dur || COMBAT_PHYSICS.SLASH_DUR_LIGHT);
   return clamp((sl.elapsed || 0) / dur, 0, 1);
 }
 
+function drawFourPointFlare(ctx, size, thick, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -thick);
+  ctx.lineTo(size, 0);
+  ctx.lineTo(0, thick);
+  ctx.lineTo(-size, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-thick, 0);
+  ctx.lineTo(0, -size);
+  ctx.lineTo(thick, 0);
+  ctx.lineTo(0, size);
+  ctx.closePath();
+  ctx.fill();
+}
+
 /**
- * Draw an instant 1-frame eccentric dual-circle crescent slash smear.
- * Leading tip snaps immediately to endA; tail whips after via Math.pow(u, 0.72) * 0.86.
+ * Draw an instant 1-frame eccentric dual-circle crescent slash smear layered with
+ * GitHub Kenney CC0 slash_01~04 textures, school-specific VFX, and bright additive tip flares.
+ * Designed for high daylight contrast on parchment/stone arenas.
  */
 export function drawCrescentSmear(ctx, sl, fillStyle, edgeStroke) {
   const u = getSlashProgress(sl);
   if (u >= 1) return;
 
   const dir = sl.dir < 0 ? -1 : 1;
-  const heavy = Boolean(sl.heavy);
+  const heavy = Boolean(sl.heavy || sl.isChargedHeavy);
+  const isCharged = Boolean(sl.isChargedHeavy);
+  const isCrit = Boolean(sl.isCrit);
+  const ascendTier = Math.max(0, Math.min(3, sl.ascendTier || 0));
+  const style = resolveSlashStyle(sl);
+
   const halfSpan = sl.halfSpan ?? (heavy
     ? COMBAT_PHYSICS.SLASH_HALF_SPAN_HEAVY
     : COMBAT_PHYSICS.SLASH_HALF_SPAN_LIGHT);
@@ -74,24 +169,23 @@ export function drawCrescentSmear(ctx, sl, fillStyle, edgeStroke) {
   const absSweep = Math.abs(tipA - tailA);
   if (absSweep < 0.025) return;
 
-  const radius = (sl.radius || (heavy ? 112 : 94)) * (1 + u * 0.065);
-  const fade = Math.pow(1 - u, 1.38);
+  const baseRadius = sl.radius || (heavy ? 112 : 94);
+  const radius = baseRadius * (1 + u * (heavy ? 0.09 : 0.065));
+  const fade = Math.pow(1 - u, 1.32);
   const midA = (tailA + tipA) * 0.5;
   const spanHalf = absSweep * 0.5;
 
   // Eccentric inner circle guaranteed to intersect exact tipPt and tailPt cleanly
   const cosH = Math.cos(spanHalf);
-  const sinH = Math.sin(spanHalf);
   const chordMid = radius * cosH;
   const sagitta = Math.max(2, radius - chordMid);
 
-  const widthFrac = heavy ? 0.44 : 0.34;
-  const desiredW = radius * widthFrac * (1 - u * 0.58);
+  const widthFrac = isCharged ? 0.48 : (heavy ? 0.44 : 0.34);
+  const desiredW = radius * widthFrac * (1 - u * 0.55);
   const maxSafeW = Math.max(3, sagitta - 3.5);
   const w = clamp(desiredW, 3, maxSafeW);
   const innerApex = radius - w;
 
-  // Solve center offset dC along midA so circle passes through tipPt, tailPt, and innerApex
   const denom = 2 * (chordMid - innerApex);
   const dC = Math.abs(denom) > 0.001
     ? (radius * radius - innerApex * innerApex) / denom
@@ -114,7 +208,6 @@ export function drawCrescentSmear(ctx, sl, fillStyle, edgeStroke) {
   ctx.translate(sl.x || 0, sl.y || 0);
   ctx.globalAlpha = fade * (sl.alpha ?? 1);
 
-  // Build crescent path once for layering ink rim, core fill, and hot edge
   const buildCrescent = () => {
     ctx.beginPath();
     ctx.arc(0, 0, radius, tailA, tipA, dir < 0);
@@ -132,54 +225,127 @@ export function drawCrescentSmear(ctx, sl, fillStyle, edgeStroke) {
     ctx.closePath();
   };
 
-  // Subtle daylight ink contour so bright white smears remain razor-readable on ivory stone
+  // Layer 0 (Ascend Tier >= 2): Dual iridescent gold-crimson trailing ghost crescents
+  if (ascendTier >= 2) {
+    for (let g = 0; g < 2; g++) {
+      ctx.save();
+      ctx.rotate(-dir * (0.11 + g * 0.08) * (1 - u * 0.4));
+      ctx.scale(1.06 + g * 0.05, 1.06 + g * 0.05);
+      buildCrescent();
+      ctx.strokeStyle = g === 0 ? 'rgba(244, 184, 62, 0.42)' : 'rgba(224, 58, 92, 0.34)';
+      ctx.lineWidth = (heavy ? 5.8 : 4.2) * (1 - u * 0.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Layer 1: Dark sumi-e ink backing halo so bright smears stay razor-readable on ivory stone
   buildCrescent();
-  ctx.lineWidth = heavy ? 5.2 : 3.6;
-  ctx.strokeStyle = heavy ? 'rgba(42, 32, 38, 0.26)' : 'rgba(42, 52, 68, 0.20)';
+  ctx.lineWidth = isCharged ? 7.8 : (heavy ? 6.2 : 4.2);
+  ctx.strokeStyle = heavy ? 'rgba(32, 20, 26, 0.36)' : 'rgba(34, 46, 62, 0.24)';
   ctx.lineJoin = 'round';
   ctx.stroke();
 
-  // Translucent wide echo crescent slightly trailing inside
+  // Slightly wider saturated trailing echo
   ctx.save();
-  ctx.rotate(-dir * 0.06 * (1 - u));
-  ctx.scale(0.92, 0.92);
+  ctx.rotate(-dir * 0.075 * (1 - u));
+  ctx.scale(0.93, 0.93);
   buildCrescent();
-  ctx.fillStyle = heavy ? 'rgba(232, 118, 92, 0.24)' : 'rgba(130, 165, 200, 0.20)';
+  ctx.fillStyle = style.base;
+  ctx.globalAlpha = fade * (sl.alpha ?? 1) * (heavy ? 0.30 : 0.20);
   ctx.fill();
   ctx.restore();
 
-  // Primary crescent fill
+  // Layer 2: CC0 Kenney slash texture layer aligned with arc sweep (normal backing + saturated mid)
+  const texKey = sl.texKey || (isCharged || isCrit
+    ? 'slash_04'
+    : (heavy ? 'slash_03' : (dir > 0 ? 'slash_01' : 'slash_02')));
+  const texKeyAlt = heavy ? 'slash_03' : 'slash_02';
+  const texSize = radius * (isCharged ? 2.55 : (heavy ? 2.38 : 2.18));
+  const texAngle = sl.angle + (u * dir * 0.14);
+
+  ctx.save();
+  ctx.rotate(texAngle);
+  if (dir < 0) ctx.scale(1, -1);
+  // Crisp dark/ink under-print for daylight readability
+  drawVfxSprite(ctx, texKey, radius * 0.06, 0, texSize * 1.04, texSize * 0.96, 0, style.ink, fade * (heavy ? 0.44 : 0.28));
+  // Rich school-tinted textured wave
+  drawVfxSprite(ctx, texKey, radius * 0.04, 0, texSize, texSize * 0.94, 0, style.base, fade * (heavy ? 0.72 : 0.50));
+  // Layered inner hot ribbon texture
+  drawVfxSprite(ctx, texKeyAlt, radius * 0.02, 0, texSize * 0.92, texSize * 0.86, 0.05, style.mid, fade * 0.58, 'screen');
+  // Hot white/gold core highlight texture
+  drawVfxSprite(ctx, texKey, radius * 0.05, 0, texSize * 0.86, texSize * 0.82, 0, style.core, fade * (isCharged || isCrit ? 0.82 : 0.62), 'lighter');
+  ctx.restore();
+
+  // Layer 3: Primary eccentric crescent fill + luminous filament
   buildCrescent();
   ctx.fillStyle = fillCol;
   ctx.fill();
 
-  // Bright sweeping inner motion-line filament
   if (absSweep > 0.22) {
     const midBandR = radius - w * 0.42;
-    const bandTailA = tailA + (tipA - tailA) * 0.14;
+    const bandTailA = tailA + (tipA - tailA) * 0.12;
     ctx.beginPath();
     ctx.arc(0, 0, midBandR, bandTailA, tipA, dir < 0);
-    ctx.strokeStyle = heavy ? 'rgba(255, 238, 198, 0.65)' : 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = (heavy ? 4.2 : 2.6) * (1 - u * 0.45);
+    ctx.strokeStyle = heavy ? style.flare : 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = (heavy ? 4.8 : 2.8) * (1 - u * 0.42);
     ctx.lineCap = 'round';
     ctx.stroke();
   }
 
-  // Outer razor cutting edge highlight
+  // Additive razor outer edge highlight
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
   ctx.beginPath();
   ctx.arc(0, 0, radius, tailA, tipA, dir < 0);
   ctx.strokeStyle = strokeCol;
-  ctx.lineWidth = (heavy ? 5.8 : 4.0) * (1 - u * 0.35);
+  ctx.lineWidth = (heavy ? 6.4 : 4.2) * (1 - u * 0.35);
   ctx.lineCap = 'round';
   ctx.stroke();
+  ctx.restore();
 
-  // Leading-tip crisp white flare bead on early frames
-  if (u < 0.45) {
-    const tipFade = (1 - u / 0.45);
+  // Layer 4: School-specific CC0 motif overlays along the arc
+  const midX = Math.cos(midA) * (radius * 0.86);
+  const midY = Math.sin(midA) * (radius * 0.86);
+  if (sl.school === 'wind') {
+    drawVfxSprite(ctx, 'twirl_01', 0, 0, radius * 2.15, radius * 2.15, midA + u * 1.6 * dir, style.mid, fade * 0.46, 'screen');
+  } else if (sl.school === 'thunder') {
+    drawVfxSprite(ctx, 'spark_01', midX, midY, radius * 0.92, radius * 0.92, midA + u * 4.0, style.mid, fade * 0.72, 'screen');
+    drawVfxSprite(ctx, 'spark_01', tipX * 0.9, tipY * 0.9, radius * 0.62, radius * 0.62, tipA - 0.5, '#ffffff', fade * 0.78, 'lighter');
+  } else if (sl.school === 'crimson') {
+    drawVfxSprite(ctx, 'star_04', midX, midY, radius * 0.58, radius * 0.58, u * 1.5, style.mid, fade * 0.72, 'lighter');
+    drawVfxSprite(ctx, 'star_04', tailX * 0.92, tailY * 0.92, radius * 0.38, radius * 0.38, -u * 2.1, '#ffd4e6', fade * 0.65, 'lighter');
+  } else if (sl.school === 'heavy' || isCharged) {
+    drawVfxSprite(ctx, 'scorch_02', midX * 0.92, midY * 0.92, radius * 0.86, radius * 0.86, midA, style.ink, fade * 0.28);
+    drawVfxSprite(ctx, 'muzzle_02', tipX * 0.92, tipY * 0.92, radius * 0.76, radius * 0.76, tipA, style.flare, fade * 0.68, 'lighter');
+  } else if (sl.school === 'ink') {
+    drawVfxSprite(ctx, 'scorch_01', midX * 0.85, midY * 0.85, radius * 0.9, radius * 0.9, midA, style.ink, fade * 0.30);
+  }
+
+  // Layer 5: Bright leading-tip star + flare glint
+  if (u < 0.62) {
+    const tipFade = 1 - u / 0.62;
+    const flareSize = (isCharged || isCrit ? 76 : (heavy ? 58 : 42)) * tipFade;
+    const drewStar = drawVfxSprite(ctx, 'star_04', tipX, tipY, flareSize, flareSize, tipA + 0.3, style.flare, tipFade * 0.92, 'lighter');
+    drawVfxSprite(ctx, 'flare_01', tipX, tipY, flareSize * 1.45, flareSize * 0.55, tipA + Math.PI * 0.5, '#ffffff', tipFade * 0.88, 'lighter');
+    if (!drewStar) {
+      ctx.save();
+      ctx.translate(tipX, tipY);
+      ctx.rotate(tipA + Math.PI * 0.5);
+      drawFourPointFlare(ctx, flareSize * 0.35, 3.2 * tipFade, style.flare);
+      drawFourPointFlare(ctx, flareSize * 0.22, 1.8 * tipFade, '#ffffff');
+      ctx.restore();
+    }
     ctx.beginPath();
-    ctx.arc(tipX, tipY, (heavy ? 7.5 : 5.2) * tipFade, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.88 * tipFade})`;
+    ctx.arc(tipX, tipY, (heavy ? 7.8 : 5.4) * tipFade, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.92 * tipFade})`;
     ctx.fill();
+  }
+
+  // Ascend Tier 3 extra radiant outer spark ring
+  if (ascendTier >= 3 && u < 0.5) {
+    const af = 1 - u / 0.5;
+    drawVfxSprite(ctx, 'magic_03', 0, 0, radius * 2.25, radius * 2.25, sl.angle + u * 0.8, '#ffcf5c', af * 0.36, 'screen');
   }
 
   ctx.restore();
@@ -187,10 +353,12 @@ export function drawCrescentSmear(ctx, sl, fillStyle, edgeStroke) {
 
 export class VfxManager {
   constructor() {
+    preloadVfxAssets();
     this.themeId = 'act1_sakura';
     this.slashes = [];
     this.cutLines = [];
     this.groundMarks = [];
+    this.scorchDecals = [];
     this.particles = [];
     this.ambientParticles = [];
     this.lightningBolts = [];
@@ -202,6 +370,11 @@ export class VfxManager {
     this.inkTalismans = [];
     this.iaiRibbons = [];
     this.parryFlares = [];
+    this.fxBursts = [];
+    this.screenSlashes = [];
+    this.impactFrame = null;
+    this.zoomPunch = 0;
+    this._timeSec = 0;
     this.resetForRoom('act1_sakura');
   }
 
@@ -210,6 +383,7 @@ export class VfxManager {
     this.slashes = [];
     this.cutLines = [];
     this.groundMarks = [];
+    this.scorchDecals = [];
     this.particles = [];
     this.lightningBolts = [];
     this.shockwaves = [];
@@ -220,6 +394,10 @@ export class VfxManager {
     this.inkTalismans = [];
     this.iaiRibbons = [];
     this.parryFlares = [];
+    this.fxBursts = [];
+    this.screenSlashes = [];
+    this.impactFrame = null;
+    this.zoomPunch = 0;
     this.ambientParticles = [];
 
     const count = themeId === 'act3_jade' ? 48 : 66;
@@ -261,8 +439,13 @@ export class VfxManager {
     };
   }
 
+  _pushFxBurst(burst) {
+    this.fxBursts.push(burst);
+    if (this.fxBursts.length > 34) this.fxBursts.shift();
+  }
+
   spawnSlash(opts = {}) {
-    const heavy = Boolean(opts.heavy);
+    const heavy = Boolean(opts.heavy || opts.isChargedHeavy);
     const dur = opts.dur || (heavy ? COMBAT_PHYSICS.SLASH_DUR_HEAVY : COMBAT_PHYSICS.SLASH_DUR_LIGHT);
     const slash = {
       x: opts.x || 0,
@@ -276,14 +459,287 @@ export class VfxManager {
         : COMBAT_PHYSICS.SLASH_HALF_SPAN_LIGHT),
       fillStyle: opts.fillStyle || (heavy ? 'rgba(220, 74, 74, 0.72)' : 'rgba(255, 253, 248, 0.88)'),
       edgeStroke: opts.edgeStroke || (heavy ? '#fff3cf' : '#ffffff'),
+      school: opts.school || null,
+      weaponId: opts.weaponId || null,
+      isChargedHeavy: Boolean(opts.isChargedHeavy),
+      isCrit: Boolean(opts.isCrit),
+      ascendTier: opts.ascendTier || 0,
       dur,
       elapsed: 0,
       t: 0,
       alpha: opts.alpha ?? 1
     };
     this.slashes.push(slash);
-    if (this.slashes.length > 26) this.slashes.shift();
+    if (this.slashes.length > 28) this.slashes.shift();
+
+    // Subtle school accent spark burst on charged / ascended / crimson swings
+    if (slash.isChargedHeavy || slash.school === 'crimson' || slash.school === 'thunder') {
+      const st = resolveSlashStyle(slash);
+      const count = slash.isChargedHeavy ? 9 : 4;
+      for (let i = 0; i < count; i++) {
+        const a = slash.angle + rand(-slash.halfSpan * 0.7, slash.halfSpan * 0.7);
+        const r = slash.radius * rand(0.65, 1.02);
+        const spd = rand(80, slash.isChargedHeavy ? 260 : 160);
+        this.particles.push({
+          kind: slash.school === 'crimson' ? 'petal' : (i % 2 === 0 ? 'diamond' : 'spark'),
+          x: slash.x + Math.cos(a) * r,
+          y: slash.y + Math.sin(a) * r,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          size: rand(2.4, slash.isChargedHeavy ? 5.2 : 3.8),
+          len: rand(10, 20),
+          rot: a,
+          rotSpd: rand(-6, 6),
+          color: i % 3 === 0 ? '#ffffff' : st.mid,
+          life: rand(0.18, 0.36),
+          maxLife: 0.36,
+          drag: 0.04,
+          gravity: slash.school === 'crimson' ? 36 : 0
+        });
+      }
+    }
+    if (slash.isChargedHeavy) {
+      this.spawnScorchDecal(
+        slash.x + Math.cos(slash.angle) * slash.radius * 0.52,
+        slash.y + Math.sin(slash.angle) * slash.radius * 0.52,
+        slash.radius * 0.68,
+        slash.angle,
+        'crack'
+      );
+    }
     return slash;
+  }
+
+  spawnCritFlash(x, y, angle = 0, color = '#ff5e42') {
+    this._pushFxBurst({
+      kind: 'crit',
+      x,
+      y,
+      angle,
+      color,
+      size: 108,
+      life: 0.28,
+      maxLife: 0.28
+    });
+    this.spawnCutLine(x, y, angle + rand(-0.2, 0.2), 148, color, 4.8);
+    for (let i = 0; i < 8; i++) {
+      const a = angle + rand(-1.1, 1.1);
+      const spd = rand(210, 480);
+      this.particles.push({
+        kind: i % 3 === 0 ? 'diamond' : 'spark',
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: rand(2.8, 5.2),
+        len: rand(16, 30),
+        rot: a,
+        rotSpd: 0,
+        color: i % 2 === 0 ? '#ffdf78' : color,
+        life: rand(0.18, 0.34),
+        maxLife: 0.34,
+        drag: 0.018,
+        gravity: 0
+      });
+    }
+  }
+
+  spawnChargeGlint(x, y, angle = 0, color = '#f5b83d') {
+    this._pushFxBurst({
+      kind: 'charge',
+      x,
+      y,
+      angle,
+      color,
+      size: 98,
+      life: 0.34,
+      maxLife: 0.34
+    });
+    for (let i = 0; i < 12; i++) {
+      const a = (Math.PI * 2 * i) / 12 + rand(-0.15, 0.15);
+      const spd = rand(110, 290);
+      this.particles.push({
+        kind: 'diamond',
+        x: x + Math.cos(a) * 10,
+        y: y + Math.sin(a) * 10,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: rand(2.4, 4.4),
+        len: 12,
+        rot: a,
+        rotSpd: rand(-4, 4),
+        color: i % 2 === 0 ? '#fff9d6' : color,
+        life: rand(0.22, 0.40),
+        maxLife: 0.40,
+        drag: 0.025,
+        gravity: 0
+      });
+    }
+  }
+
+  spawnSheatheGlint(x, y, color = '#fff7d6') {
+    this._pushFxBurst({
+      kind: 'sheathe',
+      x,
+      y,
+      angle: 0,
+      color,
+      size: 88,
+      life: 0.32,
+      maxLife: 0.32
+    });
+    this.spawnCutLine(x, y, 0, 128, color, 3.2);
+  }
+
+  spawnGuardBreakBurst(x, y, color = '#e8a934', radius = 140) {
+    this._pushFxBurst({
+      kind: 'guard_break',
+      x,
+      y,
+      angle: rand(0, Math.PI * 2),
+      color,
+      size: radius * 1.42,
+      life: 0.48,
+      maxLife: 0.48
+    });
+    this.spawnShockwave(x, y, radius, color, 6.2);
+    this.spawnShockwave(x, y, radius * 0.72, '#ffffff', 3.4);
+    this.spawnScorchDecal(x, y, radius * 0.56, rand(0, Math.PI * 2), 'crack');
+    for (let i = 0; i < 20; i++) {
+      const a = (Math.PI * 2 * i) / 20 + rand(-0.18, 0.18);
+      const spd = rand(180, 460);
+      this.particles.push({
+        kind: i % 2 === 0 ? 'diamond' : 'spark',
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: rand(3.2, 6.2),
+        len: rand(16, 28),
+        rot: a,
+        rotSpd: rand(-8, 8),
+        color: i % 3 === 0 ? '#ffffff' : color,
+        life: rand(0.26, 0.52),
+        maxLife: 0.52,
+        drag: 0.02,
+        gravity: 38
+      });
+    }
+    this.applyWindImpulse(x, y, 0, radius * 1.3, 300);
+  }
+
+  spawnScorchDecal(x, y, radius = 85, angle = 0, style = 'scorch') {
+    const maxLife = rand(10.0, 15.0);
+    this.scorchDecals.push({
+      x,
+      y,
+      radius,
+      angle,
+      style,
+      texKey: style === 'crack' ? 'scorch_02' : 'scorch_01',
+      life: maxLife,
+      maxLife,
+      alpha: style === 'crack' ? 0.34 : 0.42
+    });
+    if (this.scorchDecals.length > 36) this.scorchDecals.shift();
+  }
+
+  spawnExecutionFinisher(x, y, angle = -0.35, tier = 'normal', color = '#dc3c3c') {
+    const isBoss = tier === 'boss' || tier === 'boss_phase';
+    const isElite = tier === 'elite';
+    const scale = isBoss ? 1.85 : (isElite ? 1.38 : 1.0);
+    const slashLen = isBoss ? 520 : (isElite ? 340 : 210);
+
+    // World-space catastrophic rending slash & scorch
+    this._pushFxBurst({
+      kind: 'finisher',
+      x,
+      y,
+      angle,
+      color,
+      size: 165 * scale,
+      life: isBoss ? 0.58 : (isElite ? 0.44 : 0.34),
+      maxLife: isBoss ? 0.58 : (isElite ? 0.44 : 0.34)
+    });
+    this.spawnScorchDecal(x, y, 88 * scale, angle, 'crack');
+    this.spawnCutLine(x, y, angle, slashLen, color, isBoss ? 10.5 : (isElite ? 7.6 : 5.6));
+    if (isBoss) {
+      this.spawnCutLine(x, y, angle + Math.PI * 0.48, slashLen * 0.88, '#ffd468', 8.2);
+      this.spawnShockwave(x, y, 270, color, 8.2);
+      this.spawnShockwave(x, y, 195, '#ffdf78', 5.2);
+      this.spawnShockwave(x, y, 130, '#ffffff', 4.0);
+    } else if (isElite) {
+      this.spawnShockwave(x, y, 190, color, 6.4);
+      this.spawnShockwave(x, y, 128, '#fff7d6', 3.4);
+    } else {
+      this.spawnShockwave(x, y, 126, color, 4.8);
+    }
+
+    const pal = resolveThemePalette(this.themeId);
+    const burstCount = isBoss ? 44 : (isElite ? 28 : 16);
+    for (let i = 0; i < burstCount; i++) {
+      const a = angle + (i % 2 === 0 ? 0 : Math.PI) + rand(-1.35, 1.35);
+      const spd = rand(120, isBoss ? 680 : 480);
+      const r = Math.random();
+      const kind = r < 0.34 ? 'ink' : (r < 0.62 ? pal.particleType : (r < 0.82 ? 'diamond' : 'spark'));
+      this.particles.push({
+        kind,
+        x: x + rand(-10, 10),
+        y: y + rand(-10, 10),
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: kind === 'ink' ? rand(5, 12.5) : rand(3.2, 8.2),
+        len: rand(16, 36),
+        rot: rand(0, Math.PI * 2),
+        rotSpd: rand(-9, 9),
+        color: kind === 'ink' ? pal.ink : (i % 4 === 0 ? '#ffd86b' : (i % 3 === 0 ? color : pick(pal.colors))),
+        life: rand(0.32, isBoss ? 0.92 : 0.64),
+        maxLife: isBoss ? 0.92 : 0.64,
+        drag: kind === 'ink' ? 0.015 : 0.04,
+        gravity: kind === 'ink' ? 28 : (kind === 'petal' ? 42 : 0)
+      });
+    }
+    if (this.particles.length > 420) {
+      this.particles.splice(0, this.particles.length - 420);
+    }
+
+    // Screen-space dramatic impact frame + speed lines + diagonal rending cuts + camera zoom punch
+    const frameDur = isBoss ? 0.10 : (isElite ? 0.065 : 0.045);
+    this.impactFrame = {
+      tier,
+      color,
+      x,
+      y,
+      angle,
+      life: frameDur,
+      maxLife: frameDur,
+      seed: rand(0, 1000)
+    };
+    this.screenSlashes.push({
+      x,
+      y,
+      angle,
+      color,
+      tier,
+      life: isBoss ? 0.42 : (isElite ? 0.30 : 0.22),
+      maxLife: isBoss ? 0.42 : (isElite ? 0.30 : 0.22)
+    });
+    if (isBoss) {
+      this.screenSlashes.push({
+        x,
+        y,
+        angle: angle + Math.PI * 0.48,
+        color: '#ffcf5c',
+        tier: 'boss_cross',
+        life: 0.38,
+        maxLife: 0.38
+      });
+    }
+    if (this.screenSlashes.length > 10) {
+      this.screenSlashes.splice(0, this.screenSlashes.length - 10);
+    }
+    this.zoomPunch = Math.max(this.zoomPunch, isBoss ? 0.12 : (isElite ? 0.075 : 0.04));
+    this.applyWindImpulse(x, y, angle, 240 * scale, 360 * scale);
   }
 
   spawnCutLine(x, y, angle, length = 150, color = '#ffffff', width = 4.2) {
@@ -320,6 +776,18 @@ export class VfxManager {
   spawnHitSparks(x, y, angle, count = 10, color = '#f6c366', isHeavy = false) {
     const pal = resolveThemePalette(this.themeId);
     const total = Math.max(4, count);
+    if (isHeavy) {
+      this._pushFxBurst({
+        kind: 'hit_heavy',
+        x,
+        y,
+        angle,
+        color,
+        size: 68,
+        life: 0.18,
+        maxLife: 0.18
+      });
+    }
     for (let i = 0; i < total; i++) {
       const spread = isHeavy ? 1.55 : 1.15;
       const a = angle + rand(-spread, spread);
@@ -352,26 +820,37 @@ export class VfxManager {
     this.parryFlares.push({
       x,
       y,
-      life: 0.34,
-      maxLife: 0.34,
+      life: 0.38,
+      maxLife: 0.38,
       rot: rand(-0.18, 0.18),
-      size: 118
+      size: 132
     });
-    this.spawnShockwave(x, y, 128, '#e8a934', 6.5);
-    this.spawnShockwave(x, y, 86, '#ffffff', 3.5);
-    this.spawnCutLine(x, y, 0.12, 190, '#fff7d6', 5.2);
-    this.spawnCutLine(x, y, Math.PI * 0.5 + 0.12, 190, '#e8a934', 4.6);
+    this._pushFxBurst({
+      kind: 'parry_ring',
+      x,
+      y,
+      angle: rand(0, Math.PI),
+      color: '#f5b83d',
+      size: 175,
+      life: 0.40,
+      maxLife: 0.40
+    });
+    this.spawnShockwave(x, y, 138, '#e8a934', 6.8);
+    this.spawnShockwave(x, y, 92, '#ffffff', 3.6);
+    this.spawnCutLine(x, y, 0.12, 210, '#fff7d6', 5.6);
+    this.spawnCutLine(x, y, Math.PI * 0.5 + 0.12, 210, '#e8a934', 4.8);
+    this.zoomPunch = Math.max(this.zoomPunch, 0.035);
 
-    for (let i = 0; i < 24; i++) {
-      const a = (Math.PI * 2 * i) / 24 + rand(-0.12, 0.12);
+    for (let i = 0; i < 26; i++) {
+      const a = (Math.PI * 2 * i) / 26 + rand(-0.12, 0.12);
       const speed = rand(210, 560);
       this.particles.push({
-        kind: i % 4 === 0 ? 'diamond' : 'spark',
+        kind: i % 3 === 0 ? 'diamond' : 'spark',
         x,
         y,
         vx: Math.cos(a) * speed,
         vy: Math.sin(a) * speed,
-        size: rand(2.6, 5.2),
+        size: rand(2.6, 5.4),
         len: rand(16, 30),
         rot: a,
         rotSpd: 0,
@@ -382,7 +861,7 @@ export class VfxManager {
         gravity: 0
       });
     }
-    this.applyWindImpulse(x, y, 0, 190, 320);
+    this.applyWindImpulse(x, y, 0, 210, 340);
   }
 
   spawnShockwave(x, y, maxRadius = 110, color = '#dc4a4a', lineWidth = 4.5) {
@@ -396,15 +875,16 @@ export class VfxManager {
       life: 0.34,
       maxLife: 0.34
     });
-    if (this.shockwaves.length > 24) this.shockwaves.shift();
+    if (this.shockwaves.length > 26) this.shockwaves.shift();
   }
 
   spawnLightning(x1, y1, x2, y2, color = '#2f9ed6') {
     const buildBranch = (ax, ay, bx, by, depth, jitter) => {
       const pts = [{ x: ax, y: ay }];
-      const segs = Math.max(4, Math.min(10, Math.round(Math.hypot(bx - ax, by - ay) / 34)));
-      const perpX = -(by - ay) / Math.max(1, Math.hypot(bx - ax, by - ay));
-      const perpY = (bx - ax) / Math.max(1, Math.hypot(bx - ax, by - ay));
+      const dist = Math.max(1, Math.hypot(bx - ax, by - ay));
+      const segs = Math.max(4, Math.min(10, Math.round(dist / 34)));
+      const perpX = -(by - ay) / dist;
+      const perpY = (bx - ax) / dist;
       for (let i = 1; i < segs; i++) {
         const t = i / segs;
         const offset = rand(-jitter, jitter) * Math.sin(t * Math.PI);
@@ -418,7 +898,7 @@ export class VfxManager {
         const forkIdx = Math.floor(pts.length * rand(0.35, 0.65));
         const fp = pts[forkIdx];
         const ang = angleTo(ax, ay, bx, by) + pick([-0.65, 0.65]) * rand(0.6, 1.1);
-        const len = Math.hypot(bx - ax, by - ay) * rand(0.24, 0.38);
+        const len = dist * rand(0.24, 0.38);
         return {
           pts,
           branches: [buildBranch(fp.x, fp.y, fp.x + Math.cos(ang) * len, fp.y + Math.sin(ang) * len, depth - 1, jitter * 0.55)]
@@ -429,9 +909,13 @@ export class VfxManager {
 
     this.lightningBolts.push({
       tree: buildBranch(x1, y1, x2, y2, 1, 24),
+      x1,
+      y1,
+      x2,
+      y2,
       color,
-      life: 0.22,
-      maxLife: 0.22
+      life: 0.24,
+      maxLife: 0.24
     });
     if (this.lightningBolts.length > 18) this.lightningBolts.shift();
   }
@@ -459,35 +943,56 @@ export class VfxManager {
       angle,
       length,
       color,
-      life: 0.42,
-      maxLife: 0.42
+      life: 0.44,
+      maxLife: 0.44
     });
     this.spawnGroundMark((x1 + x2) * 0.5, (y1 + y2) * 0.5, angle, Math.min(260, length * 0.9), 0.26);
 
-    // Push petals and leaves along the Iai wake
+    // Endpoint cold glints for dramatic Iai dash clarity
+    this._pushFxBurst({
+      kind: 'sheathe',
+      x: x1,
+      y: y1,
+      angle,
+      color,
+      size: 72,
+      life: 0.22,
+      maxLife: 0.22
+    });
+    this._pushFxBurst({
+      kind: 'crit',
+      x: x2,
+      y: y2,
+      angle,
+      color,
+      size: 92,
+      life: 0.26,
+      maxLife: 0.26
+    });
+
     const steps = Math.max(2, Math.floor(length / 72));
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       this.applyWindImpulse(lerp(x1, x2, t), lerp(y1, y2, t), angle, 118, 290);
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       const t = rand(0.05, 0.95);
       const px = lerp(x1, x2, t) + rand(-10, 10);
       const py = lerp(y1, y2, t) + rand(-10, 10);
-      const speed = rand(60, 220);
+      const speed = rand(60, 240);
       this.particles.push({
-        kind: 'spark',
+        kind: i % 4 === 0 ? 'diamond' : 'spark',
         x: px,
         y: py,
         vx: Math.cos(angle) * speed + rand(-40, 40),
         vy: Math.sin(angle) * speed + rand(-40, 40),
-        size: rand(2.2, 4.0),
-        len: rand(14, 28),
+        size: rand(2.2, 4.2),
+        len: rand(14, 30),
         rot: angle,
         rotSpd: 0,
         color: i % 3 === 0 ? '#ffffff' : color,
-        life: rand(0.22, 0.38),
-        maxLife: 0.38,
+        life: rand(0.22, 0.40),
+        maxLife: 0.40,
         drag: 0.03,
         gravity: 0
       });
@@ -519,10 +1024,20 @@ export class VfxManager {
       });
     }
 
-    this.spawnCutLine(x, y, angle, radius * 5.2, '#ffffff', 5.4);
+    this.spawnCutLine(x, y, angle, radius * 5.4, '#ffffff', 5.4);
     this.spawnGroundMark(x, y, angle, radius * 3.4, 0.36);
+    this.spawnScorchDecal(x, y, radius * 2.1, angle, 'scorch');
+    this._pushFxBurst({
+      kind: 'hit_heavy',
+      x,
+      y,
+      angle,
+      color: accentColor,
+      size: radius * 3.4,
+      life: 0.24,
+      maxLife: 0.24
+    });
 
-    // Sumi-e ink + blossom petal explosion on kill
     for (let i = 0; i < 18; i++) {
       const a = angle + (i % 2 === 0 ? 0 : Math.PI) + rand(-0.9, 0.9);
       const speed = rand(85, 340);
@@ -598,8 +1113,26 @@ export class VfxManager {
 
     const rDt = Math.max(0, realDt || dt || 0);
     const simDt = hitstopActive ? 0 : Math.max(0, dt || 0);
+    this._timeSec += rDt;
 
-    // Always let cutLines, parryFlares, and slash shimmer tick subtly during hitstop
+    // Smooth camera zoom punch spring decay even across hitstop
+    if (this.zoomPunch > 0.0005) {
+      this.zoomPunch *= Math.pow(0.015, rDt);
+      if (this.zoomPunch < 0.0005) this.zoomPunch = 0;
+    }
+
+    // Impact frame & screen slashes always tick in real time so flashes stay crisp
+    if (this.impactFrame) {
+      this.impactFrame.life -= rDt;
+      if (this.impactFrame.life <= 0) this.impactFrame = null;
+    }
+    for (let i = this.screenSlashes.length - 1; i >= 0; i--) {
+      const ss = this.screenSlashes[i];
+      ss.life -= rDt;
+      if (ss.life <= 0) this.screenSlashes.splice(i, 1);
+    }
+
+    // Always let cutLines, parryFlares, fxBursts and slash shimmer tick subtly during hitstop
     const slashStep = hitstopActive ? rDt * 0.24 : simDt;
     for (let i = this.slashes.length - 1; i >= 0; i--) {
       const sl = this.slashes[i];
@@ -622,12 +1155,24 @@ export class VfxManager {
       if (pf.life <= 0) this.parryFlares.splice(i, 1);
     }
 
+    for (let i = this.fxBursts.length - 1; i >= 0; i--) {
+      const fb = this.fxBursts[i];
+      fb.life -= parryStep;
+      if (fb.life <= 0) this.fxBursts.splice(i, 1);
+    }
+
     if (hitstopActive) return;
 
     for (let i = this.groundMarks.length - 1; i >= 0; i--) {
       const m = this.groundMarks[i];
       m.life -= simDt;
       if (m.life <= 0) this.groundMarks.splice(i, 1);
+    }
+
+    for (let i = this.scorchDecals.length - 1; i >= 0; i--) {
+      const sd = this.scorchDecals[i];
+      sd.life -= simDt;
+      if (sd.life <= 0) this.scorchDecals.splice(i, 1);
     }
 
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -693,7 +1238,6 @@ export class VfxManager {
       if (ft.life <= 0) this.floatingTexts.splice(i, 1);
     }
 
-    // Update ambient environment petals / bamboo leaves / crane feathers with real wind physics
     const breezeBaseX = this.themeId === 'act3_jade' ? -18 : -26;
     const breezeBaseY = this.themeId === 'act2_bamboo' ? 14 : 22;
     for (let i = 0; i < this.ambientParticles.length; i++) {
@@ -800,7 +1344,6 @@ export class VfxManager {
         ctx.stroke();
       }
     } else {
-      // White jade crane feather
       const s = p.size;
       ctx.beginPath();
       ctx.moveTo(-s, 0);
@@ -822,7 +1365,43 @@ export class VfxManager {
   }
 
   renderGroundLayer(ctx) {
-    // Persistent fading sumi-e ink ground slash marks
+    // 1. Persistent battle scorch & cracked stone decals (Kenney scorch_01 / scorch_02)
+    for (let i = 0; i < this.scorchDecals.length; i++) {
+      const sd = this.scorchDecals[i];
+      const lr = clamp(sd.life / sd.maxLife, 0, 1);
+      const a = sd.alpha * Math.pow(lr, 0.65);
+      if (a <= 0.008) continue;
+
+      const drew = drawVfxSprite(
+        ctx,
+        sd.texKey,
+        sd.x,
+        sd.y,
+        sd.radius * 2,
+        sd.radius * 1.48,
+        sd.angle,
+        sd.style === 'crack' ? '#2c3038' : '#3a2b24',
+        a
+      );
+      if (!drew) {
+        ctx.save();
+        ctx.translate(sd.x, sd.y);
+        ctx.rotate(sd.angle);
+        ctx.globalAlpha = a * 0.5;
+        ctx.fillStyle = '#32363e';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sd.radius * 0.7, sd.radius * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Subtle glowing ember core while fresh
+      if (lr > 0.78) {
+        const ember = ((lr - 0.78) / 0.22) * (0.72 + Math.sin(this._timeSec * 12 + sd.x) * 0.2);
+        drawVfxSprite(ctx, 'light_01', sd.x, sd.y, sd.radius * 0.85, sd.radius * 0.62, 0, '#ff8e3c', ember * 0.36, 'lighter');
+      }
+    }
+
+    // 2. Persistent fading sumi-e ink ground slash marks
     for (let i = 0; i < this.groundMarks.length; i++) {
       const m = this.groundMarks[i];
       const lifeRatio = clamp(m.life / m.maxLife, 0, 1);
@@ -833,7 +1412,6 @@ export class VfxManager {
       ctx.rotate(m.angle);
       ctx.globalAlpha = a;
 
-      // Tapered ink gouge
       const hw = m.length * 0.5;
       ctx.beginPath();
       ctx.moveTo(-hw, 0);
@@ -843,7 +1421,6 @@ export class VfxManager {
       ctx.fillStyle = '#2d3748';
       ctx.fill();
 
-      // Tiny pale scraped-stone inner line
       ctx.beginPath();
       ctx.moveTo(-hw * 0.72, m.curve * 0.45);
       ctx.lineTo(hw * 0.72, m.curve * 0.45);
@@ -851,7 +1428,6 @@ export class VfxManager {
       ctx.lineWidth = 1.0;
       ctx.stroke();
 
-      // Two micro ink droplets
       const s = Math.sin(m.splatterSeed) * 14;
       ctx.beginPath();
       ctx.arc(s, m.curve + 7, 1.8, 0, Math.PI * 2);
@@ -862,7 +1438,7 @@ export class VfxManager {
       ctx.restore();
     }
 
-    // Grounded ambient petals/leaves/feathers and airborne shadows
+    // 3. Grounded ambient petals/leaves/feathers and airborne shadows
     for (let i = 0; i < this.ambientParticles.length; i++) {
       const p = this.ambientParticles[i];
       if (p.grounded) {
@@ -889,6 +1465,68 @@ export class VfxManager {
     }
   }
 
+  _renderFxBurst(ctx, fb) {
+    const p = clamp(fb.life / fb.maxLife, 0, 1);
+    const inv = 1 - p;
+    ctx.save();
+    ctx.translate(fb.x, fb.y);
+
+    if (fb.kind === 'crit') {
+      const sz = fb.size * (0.7 + inv * 0.65);
+      // Saturated backing for bright paper visibility
+      drawVfxSprite(ctx, 'star_04', 0, 0, sz * 1.05, sz * 1.05, fb.angle, '#381515', p * 0.42);
+      drawVfxSprite(ctx, 'star_04', 0, 0, sz, sz, fb.angle, fb.color, p * 0.92, 'screen');
+      drawVfxSprite(ctx, 'flare_01', 0, 0, sz * 1.75, sz * 0.52, fb.angle, '#fff6d8', p * 0.95, 'lighter');
+      drawVfxSprite(ctx, 'trace_01', Math.cos(fb.angle) * sz * 0.28, Math.sin(fb.angle) * sz * 0.28, sz * 1.35, sz * 0.44, fb.angle, '#ffdf78', p * 0.85, 'lighter');
+      drawVfxSprite(ctx, 'star_04', 0, 0, sz * 0.62, sz * 0.62, fb.angle + 0.78, '#ffffff', p, 'lighter');
+    } else if (fb.kind === 'charge') {
+      const sz = fb.size * (0.55 + p * 0.55);
+      const ringR = lerp(fb.size * 0.72, 16, Math.pow(inv, 0.7));
+      ctx.strokeStyle = fb.color;
+      ctx.globalAlpha = p * 0.82;
+      ctx.lineWidth = 3.2 * p;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      drawVfxSprite(ctx, 'light_03', 0, 0, sz * 1.3, sz * 1.3, inv * 1.2, fb.color, p * 0.65, 'screen');
+      drawVfxSprite(ctx, 'star_08', 0, 0, sz, sz, fb.angle + inv * 0.5, '#fff6d6', p * 0.95, 'lighter');
+      drawVfxSprite(ctx, 'star_06', 0, 0, sz * 0.7, sz * 0.7, -inv * 0.8, '#ffffff', p, 'lighter');
+    } else if (fb.kind === 'sheathe') {
+      const sz = fb.size * (0.65 + inv * 0.48);
+      drawVfxSprite(ctx, 'star_06', 0, 0, sz * 1.08, sz * 1.08, fb.angle, '#222e3e', p * 0.36);
+      drawVfxSprite(ctx, 'star_06', 0, 0, sz, sz, fb.angle, fb.color, p * 0.94, 'lighter');
+      drawVfxSprite(ctx, 'flare_01', 0, 0, sz * 2.1, sz * 0.34, fb.angle, '#ffffff', p * 0.98, 'lighter');
+      ctx.globalAlpha = p * 0.95;
+      drawFourPointFlare(ctx, sz * 0.42, 2.2 * p, '#ffffff');
+    } else if (fb.kind === 'guard_break') {
+      const sz = fb.size * (0.45 + Math.pow(inv, 0.55) * 0.95);
+      drawVfxSprite(ctx, 'magic_05', 0, 0, sz, sz, fb.angle + inv * 1.3, '#3b2410', p * 0.34);
+      drawVfxSprite(ctx, 'magic_05', 0, 0, sz * 0.96, sz * 0.96, fb.angle + inv * 1.3, fb.color, p * 0.88, 'screen');
+      drawVfxSprite(ctx, 'muzzle_02', 0, 0, sz * 0.85, sz * 0.85, fb.angle, '#fff5d4', Math.pow(p, 1.3) * 0.9, 'lighter');
+      drawVfxSprite(ctx, 'spark_05', 0, 0, sz * 0.9, sz * 0.9, -inv * 0.9, fb.color, p * 0.85, 'lighter');
+    } else if (fb.kind === 'parry_ring') {
+      const sz = fb.size * (0.42 + inv * 0.72);
+      drawVfxSprite(ctx, 'magic_03', 0, 0, sz, sz, fb.angle + inv * 1.1, '#6e4512', p * 0.28);
+      drawVfxSprite(ctx, 'magic_03', 0, 0, sz * 0.96, sz * 0.96, fb.angle + inv * 1.1, fb.color, p * 0.78, 'screen');
+      drawVfxSprite(ctx, 'star_08', 0, 0, sz * 0.85, sz * 0.85, 0, '#fffdf0', Math.pow(p, 1.15), 'lighter');
+    } else if (fb.kind === 'hit_heavy') {
+      const sz = fb.size * (0.65 + inv * 0.55);
+      drawVfxSprite(ctx, 'muzzle_02', 0, 0, sz, sz, fb.angle, fb.color, p * 0.72, 'screen');
+      drawVfxSprite(ctx, 'star_04', 0, 0, sz * 0.72, sz * 0.72, fb.angle, '#fffdf4', p * 0.88, 'lighter');
+    } else if (fb.kind === 'finisher') {
+      const sz = fb.size * (0.6 + Math.pow(inv, 0.55) * 0.78);
+      ctx.rotate(fb.angle);
+      drawVfxSprite(ctx, 'slash_04', 0, 0, sz * 1.85, sz * 0.92, 0, '#1e1018', p * 0.55);
+      drawVfxSprite(ctx, 'slash_04', 0, 0, sz * 1.78, sz * 0.86, 0, fb.color, p * 0.92, 'screen');
+      drawVfxSprite(ctx, 'muzzle_02', 0, 0, sz * 1.1, sz * 1.1, -fb.angle, '#ffdf7c', Math.pow(p, 1.2) * 0.86, 'lighter');
+      drawVfxSprite(ctx, 'star_08', 0, 0, sz * 1.32, sz * 1.32, -fb.angle + inv * 0.5, '#fffdf2', Math.pow(p, 1.1), 'lighter');
+      drawVfxSprite(ctx, 'flare_01', 0, 0, sz * 2.4, sz * 0.45, 0, '#ffffff', p * 0.95, 'lighter');
+    }
+
+    ctx.restore();
+  }
+
   renderForegroundLayer(ctx) {
     // 1. Dash / Iai afterimages
     for (let i = 0; i < this.afterimages.length; i++) {
@@ -899,7 +1537,6 @@ export class VfxManager {
       ctx.scale(a.facing || 1, 1);
       ctx.globalAlpha = r * 0.36;
       ctx.fillStyle = a.color;
-      // Simplified samurai kasa + haori silhouette
       ctx.beginPath();
       ctx.moveTo(-16, 18);
       ctx.lineTo(-10, -8);
@@ -916,7 +1553,7 @@ export class VfxManager {
       ctx.restore();
     }
 
-    // 2. Iai pierce ribbons
+    // 2. Iai pierce ribbons (enhanced with CC0 trace_01 high-speed streaks & star_04 dust)
     for (let i = 0; i < this.iaiRibbons.length; i++) {
       const r = this.iaiRibbons[i];
       const p = clamp(r.life / r.maxLife, 0, 1);
@@ -925,7 +1562,7 @@ export class VfxManager {
       ctx.rotate(r.angle);
       ctx.globalAlpha = Math.pow(p, 0.85);
 
-      const bandH = 26 * p;
+      const bandH = 28 * p;
       const grad = ctx.createLinearGradient(0, 0, r.length, 0);
       grad.addColorStop(0, 'rgba(255,255,255,0)');
       grad.addColorStop(0.25, r.color);
@@ -941,6 +1578,12 @@ export class VfxManager {
       ctx.closePath();
       ctx.fill();
 
+      // CC0 trace_01 luminous speed streaks along the wake
+      drawVfxSprite(ctx, 'trace_01', r.length * 0.5, 0, r.length * 1.08, 42 * p + 10, 0, r.color, p * 0.68, 'screen');
+      drawVfxSprite(ctx, 'trace_01', r.length * 0.52, 0, r.length * 0.96, 22 * p + 6, 0, '#ffffff', p * 0.88, 'lighter');
+      drawVfxSprite(ctx, 'star_04', r.length * 0.25, -4, 34 * p, 34 * p, p * 2.2, '#ffffff', p * 0.72, 'lighter');
+      drawVfxSprite(ctx, 'star_04', r.length * 0.74, 4, 42 * p, 42 * p, -p * 2.4, r.color, p * 0.78, 'lighter');
+
       // Razor bright center line
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 3.2 * p;
@@ -949,7 +1592,6 @@ export class VfxManager {
       ctx.lineTo(r.length, 0);
       ctx.stroke();
 
-      // Subtle wind parallel lines
       ctx.strokeStyle = 'rgba(59, 110, 168, 0.35)';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -985,14 +1627,12 @@ export class VfxManager {
       ctx.strokeStyle = '#1e293b';
       ctx.stroke();
 
-      // Inner sash / accent detail
       ctx.beginPath();
       ctx.arc(0, 0, h.radius * 0.48, 0, Math.PI * 2);
       ctx.fillStyle = h.accentColor;
       ctx.fill();
       ctx.restore();
 
-      // Glowing severed seam edge
       ctx.save();
       ctx.translate(h.x, h.y);
       ctx.rotate(h.angle + h.rot);
@@ -1006,27 +1646,56 @@ export class VfxManager {
       ctx.restore();
     }
 
-    // 4. Instant eccentric crescent slashes
+    // 4. Instant eccentric crescent slashes + CC0 slash texture overlays
     for (let i = 0; i < this.slashes.length; i++) {
       const sl = this.slashes[i];
       drawCrescentSmear(ctx, sl, sl.fillStyle, sl.edgeStroke);
     }
 
-    // 5. Shockwave rings
+    // 5. Shockwave rings with subtle inner luminous halo
     for (let i = 0; i < this.shockwaves.length; i++) {
       const sw = this.shockwaves[i];
       const p = clamp(sw.life / sw.maxLife, 0, 1);
       ctx.save();
+      // Subtle translucent inner wash halo
+      const innerGrad = ctx.createRadialGradient(sw.x, sw.y, Math.max(1, sw.radius * 0.65), sw.x, sw.y, sw.radius + 4);
+      innerGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      innerGrad.addColorStop(0.75, 'rgba(255, 248, 232, 0.14)');
+      innerGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.globalAlpha = Math.pow(p, 1.1);
+      ctx.fillStyle = innerGrad;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.radius + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark outer rim for daylight readability
+      ctx.globalAlpha = Math.pow(p, 0.9) * 0.25;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = Math.max(1.2, sw.lineWidth * p * 1.45);
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Main ring stroke
       ctx.globalAlpha = Math.pow(p, 0.9);
       ctx.strokeStyle = sw.color;
       ctx.lineWidth = Math.max(0.8, sw.lineWidth * p);
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Hot inner specular arc
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.pow(p, 1.15) * 0.72;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.6, sw.lineWidth * p * 0.36);
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, Math.max(2, sw.radius - sw.lineWidth * 0.25), 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
-    // 6. Lightning arcs (readable bright daylight indigo halo + sky-cyan core + white spark)
+    // 6. Lightning arcs + CC0 spark_01 glow flares
     for (let i = 0; i < this.lightningBolts.length; i++) {
       const bolt = this.lightningBolts[i];
       const p = clamp(bolt.life / bolt.maxLife, 0, 1);
@@ -1040,6 +1709,11 @@ export class VfxManager {
       ctx.globalAlpha = p;
       this._drawLightningTree(ctx, bolt.tree, 1.9 * p, '#ffffff');
       ctx.restore();
+
+      const midX = (bolt.x1 + bolt.x2) * 0.5;
+      const midY = (bolt.y1 + bolt.y2) * 0.5;
+      drawVfxSprite(ctx, 'spark_01', bolt.x2, bolt.y2, 54 * p + 12, 54 * p + 12, this._timeSec * 14, bolt.color, p * 0.78, 'lighter');
+      drawVfxSprite(ctx, 'light_01', midX, midY, 64 * p, 64 * p, 0, '#78caff', p * 0.42, 'screen');
     }
 
     // 7. Sparks, ink splatters & kill petals
@@ -1087,7 +1761,12 @@ export class VfxManager {
       ctx.restore();
     }
 
-    // 8. Golden cross-flares on Sekiro parry
+    // 8. Dedicated CC0 flash bursts (crit / charge / sheathe / guard break / parry ring / finisher)
+    for (let i = 0; i < this.fxBursts.length; i++) {
+      this._renderFxBurst(ctx, this.fxBursts[i]);
+    }
+
+    // 9. Golden cross-flares on Sekiro parry (geometric + star_08 / flare_01)
     for (let i = 0; i < this.parryFlares.length; i++) {
       const pf = this.parryFlares[i];
       const p = clamp(pf.life / pf.maxLife, 0, 1);
@@ -1097,7 +1776,6 @@ export class VfxManager {
       ctx.rotate(pf.rot);
       ctx.globalAlpha = Math.pow(p, 0.7);
 
-      // Soft warm daylight halo
       const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, sz * 0.58);
       halo.addColorStop(0, 'rgba(255, 252, 232, 0.95)');
       halo.addColorStop(0.42, 'rgba(244, 192, 74, 0.52)');
@@ -1107,30 +1785,14 @@ export class VfxManager {
       ctx.arc(0, 0, sz * 0.58, 0, Math.PI * 2);
       ctx.fill();
 
-      // Razor 4-point cross flare
-      const drawRay = (len, thick, fill) => {
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ctx.moveTo(0, -thick);
-        ctx.lineTo(len, 0);
-        ctx.lineTo(0, thick);
-        ctx.lineTo(-len, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(-thick, 0);
-        ctx.lineTo(0, -len);
-        ctx.lineTo(thick, 0);
-        ctx.lineTo(0, len);
-        ctx.closePath();
-        ctx.fill();
-      };
-      drawRay(sz, 9.5 * p, '#e8a934');
-      drawRay(sz * 0.82, 4.2 * p, '#ffffff');
+      drawFourPointFlare(ctx, sz, 9.5 * p, '#e8a934');
+      drawFourPointFlare(ctx, sz * 0.82, 4.2 * p, '#ffffff');
+      drawVfxSprite(ctx, 'flare_01', 0, 0, sz * 2.15, sz * 0.45, 0, '#fff9df', p * 0.92, 'lighter');
+      drawVfxSprite(ctx, 'star_08', 0, 0, sz * 1.15, sz * 1.15, pf.rot, '#ffe896', p * 0.88, 'lighter');
       ctx.restore();
     }
 
-    // 9. Diagonal through-slash highlight cut lines
+    // 10. Diagonal through-slash highlight cut lines
     for (let i = 0; i < this.cutLines.length; i++) {
       const c = this.cutLines[i];
       const p = clamp(c.life / c.maxLife, 0, 1);
@@ -1141,13 +1803,12 @@ export class VfxManager {
       ctx.rotate(c.angle);
       ctx.globalAlpha = Math.pow(p, 0.62);
 
-      // Subtle dark ink halo for daylight readability
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.25)';
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
       ctx.beginPath();
       ctx.moveTo(-len * 0.54, 0);
-      ctx.lineTo(0, -thick * 1.45);
+      ctx.lineTo(0, -thick * 1.48);
       ctx.lineTo(len * 0.54, 0);
-      ctx.lineTo(0, thick * 1.45);
+      ctx.lineTo(0, thick * 1.48);
       ctx.closePath();
       ctx.fill();
 
@@ -1171,7 +1832,7 @@ export class VfxManager {
       ctx.restore();
     }
 
-    // 10. Airborne ambient petals / bamboo leaves / crane feathers
+    // 11. Airborne ambient petals / bamboo leaves / crane feathers
     for (let i = 0; i < this.ambientParticles.length; i++) {
       const p = this.ambientParticles[i];
       if (!p.grounded) {
@@ -1179,11 +1840,13 @@ export class VfxManager {
       }
     }
 
-    // 11. Floating crisp daylight combat numbers & callouts
+    // 12. Floating crisp daylight combat numbers & callouts
     for (let i = 0; i < this.floatingTexts.length; i++) {
       const ft = this.floatingTexts[i];
       const lifeRatio = clamp(ft.life / ft.maxLife, 0, 1);
-      const pop = ft.age < 0.08 ? lerp(0.55, 1.24, ft.age / 0.08) : (ft.age < 0.16 ? lerp(1.24, 1.0, (ft.age - 0.08) / 0.08) : 1.0);
+      const pop = ft.age < 0.08
+        ? lerp(0.55, 1.24, ft.age / 0.08)
+        : (ft.age < 0.16 ? lerp(1.24, 1.0, (ft.age - 0.08) / 0.08) : 1.0);
       const size = Math.round(17 * (ft.scale || 1) * pop);
 
       ctx.save();
@@ -1198,6 +1861,134 @@ export class VfxManager {
       ctx.strokeText(ft.text, 0, 0);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * Screen-space anime impact frames, radial manga speed lines, and full-screen rending cuts
+   * triggered by spawnExecutionFinisher(). Safe to call every frame (no-op when inactive).
+   */
+  renderScreenOverlay(ctx, viewportW = 1280, viewportH = 720, camX = ARENA.W * 0.5, camY = ARENA.H * 0.5, viewScale = 1) {
+    if (!this.impactFrame && this.screenSlashes.length === 0) return;
+
+    const toScreenX = (wx) => viewportW * 0.5 + (wx - camX) * viewScale;
+    const toScreenY = (wy) => viewportH * 0.5 + (wy - camY) * viewScale;
+    const diag = Math.hypot(viewportW, viewportH);
+
+    // 1. Anime Impact Frame flash + radial manga speed lines
+    if (this.impactFrame) {
+      const f = this.impactFrame;
+      const p = clamp(f.life / f.maxLife, 0, 1);
+      const isBoss = f.tier === 'boss' || f.tier === 'boss_phase';
+      const isElite = f.tier === 'elite';
+      const cx = clamp(toScreenX(f.x), viewportW * 0.12, viewportW * 0.88);
+      const cy = clamp(toScreenY(f.y), viewportH * 0.12, viewportH * 0.88);
+
+      ctx.save();
+      if (isBoss) {
+        // High-drama ink/ivory flash pulse (first half sharp dark inversion hint, second half blazing ivory-gold)
+        const inkBlink = p > 0.56;
+        ctx.fillStyle = inkBlink
+          ? `rgba(22, 14, 18, ${0.46 * p})`
+          : `rgba(255, 246, 224, ${0.42 * p})`;
+        ctx.fillRect(0, 0, viewportW, viewportH);
+
+        // Edge crimson-gold dramatic frame vignette
+        const vig = ctx.createRadialGradient(cx, cy, diag * 0.12, cx, cy, diag * 0.62);
+        vig.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        vig.addColorStop(1, inkBlink ? `rgba(185, 32, 46, ${0.52 * p})` : `rgba(220, 74, 54, ${0.32 * p})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, viewportW, viewportH);
+      } else if (isElite) {
+        ctx.fillStyle = `rgba(255, 244, 232, ${0.32 * p})`;
+        ctx.fillRect(0, 0, viewportW, viewportH);
+        const vig = ctx.createRadialGradient(cx, cy, diag * 0.16, cx, cy, diag * 0.62);
+        vig.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        vig.addColorStop(1, `rgba(28, 20, 26, ${0.34 * p})`);
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, viewportW, viewportH);
+      } else {
+        ctx.fillStyle = `rgba(255, 240, 234, ${0.20 * p})`;
+        ctx.fillRect(0, 0, viewportW, viewportH);
+      }
+
+      // Radial manga speed lines focusing around execution point
+      if (isElite || isBoss) {
+        const lineCount = isBoss ? 44 : 26;
+        const innerR = diag * (isBoss ? 0.16 : 0.22);
+        ctx.strokeStyle = isBoss && p > 0.56 ? 'rgba(255, 248, 224, 0.85)' : 'rgba(26, 22, 28, 0.52)';
+        for (let i = 0; i < lineCount; i++) {
+          const seed = f.seed + i * 19.37;
+          const a = (Math.PI * 2 * i) / lineCount + Math.sin(seed) * 0.06;
+          const r0 = innerR + (Math.cos(seed * 2.1) * 0.5 + 0.5) * diag * 0.09;
+          const lw = (isBoss ? 3.8 : 2.6) * (0.5 + (i % 3) * 0.35) * p;
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * diag * 0.9, cy + Math.sin(a) * diag * 0.9);
+          ctx.stroke();
+        }
+      }
+
+      // Central aurora star burst glare on boss finisher
+      if (isBoss) {
+        drawVfxSprite(ctx, 'star_08', cx, cy, diag * 0.38, diag * 0.38, f.angle, '#fff6d6', p * 0.88, 'lighter');
+        drawVfxSprite(ctx, 'flare_01', cx, cy, diag * 0.72, diag * 0.11, f.angle, '#ffdf78', p * 0.82, 'lighter');
+      }
+      ctx.restore();
+    }
+
+    // 2. Full-screen diagonal rending cut bands
+    for (let i = 0; i < this.screenSlashes.length; i++) {
+      const ss = this.screenSlashes[i];
+      const p = clamp(ss.life / ss.maxLife, 0, 1);
+      const isBoss = ss.tier === 'boss' || ss.tier === 'boss_phase' || ss.tier === 'boss_cross';
+      const isElite = ss.tier === 'elite';
+      const cx = toScreenX(ss.x);
+      const cy = toScreenY(ss.y);
+      const len = isBoss ? diag * 1.45 : (isElite ? diag * 1.12 : Math.min(480, diag * 0.55));
+      const thick = (isBoss ? 24 : (isElite ? 15 : 8.5)) * Math.pow(p, 0.72);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ss.angle);
+
+      // Dark sumi-e slash seam
+      ctx.globalAlpha = Math.pow(p, 0.75) * 0.45;
+      ctx.fillStyle = '#18141a';
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.5, 0);
+      ctx.lineTo(0, -thick * 1.38);
+      ctx.lineTo(len * 0.5, 0);
+      ctx.lineTo(0, thick * 1.38);
+      ctx.closePath();
+      ctx.fill();
+
+      // Saturated scarlet/gold band
+      ctx.globalAlpha = Math.pow(p, 0.65) * 0.88;
+      ctx.fillStyle = ss.color;
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.5, 0);
+      ctx.lineTo(0, -thick);
+      ctx.lineTo(len * 0.5, 0);
+      ctx.lineTo(0, thick);
+      ctx.closePath();
+      ctx.fill();
+
+      // Razor pure-white luminous core
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.pow(p, 0.55) * 0.96;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.48, 0);
+      ctx.lineTo(0, -thick * 0.36);
+      ctx.lineTo(len * 0.48, 0);
+      ctx.lineTo(0, thick * 0.36);
+      ctx.closePath();
+      ctx.fill();
+
+      drawVfxSprite(ctx, 'flare_01', 0, 0, len * 0.62, thick * 3.2 + 12, 0, '#fff7dc', p * 0.78, 'lighter');
       ctx.restore();
     }
   }

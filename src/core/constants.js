@@ -148,7 +148,9 @@ export const SCHOOL_META = {
     resonance2Name: '疾风二相 · 追岚',
     resonance2: '挥斩垫步与刃风范围 +18%，攻击速度 +10%',
     resonance3Name: '疾风三相 · 断尘',
-    resonance3: '每第 3 次挥斩额外释出一道贯穿风弧（0.65x 伤害，可斩破符箓），移动速度 +14%'
+    resonance3: '每第 3 次挥斩额外释出一道贯穿风弧（0.65x 伤害，可斩破符箓），移动速度 +14%',
+    resonance4Name: '疾风四相 · 万岚绝空',
+    resonance4: '攻速再 +14%，每第 2 次挥斩即释双道贯穿风弧，破界疾风心法伤害额外 +18%'
   },
   iai: {
     id: 'iai',
@@ -159,7 +161,9 @@ export const SCHOOL_META = {
     resonance2Name: '居合二相 · 藏锋',
     resonance2: '居合充能冷却缩减 18%，居合延迟爆裂伤害 +25%',
     resonance3Name: '居合三相 · 残月',
-    resonance3: '居合穿过 2 名及以上敌人（或命中破势态首领）立即返还 1 层居合充能，并在收刀终点散射 4 枚追踪樱刃（每枚 0.32x 伤害）'
+    resonance3: '居合穿过 2 名及以上敌人（或命中破势态首领）立即返还 1 层居合充能，并在收刀终点散射 4 枚追踪樱刃（每枚 0.32x 伤害）',
+    resonance4Name: '居合四相 · 断界一闪',
+    resonance4: '居合无敌与延爆范围 +35%，居合击杀或破势触发全屏裂空斩线追击'
   },
   thunder: {
     id: 'thunder',
@@ -170,7 +174,9 @@ export const SCHOOL_META = {
     resonance2Name: '鸣雷二相 · 听锋',
     resonance2: '招架判定窗口放宽 +18%，全部架势削减 +28%',
     resonance3Name: '鸣雷三相 · 天罚',
-    resonance3: '招架或斩返弹幕时召落双道连锁天雷（主目标 0.95x + 连锁 2 目标）；近战招架成功额外返还 1 层居合充能（1.5s 冷却）'
+    resonance3: '招架或斩返弹幕时召落双道连锁天雷（主目标 0.95x + 连锁 2 目标）；近战招架成功额外返还 1 层居合充能（1.5s 冷却）',
+    resonance4Name: '鸣雷四相 · 九霄天殛',
+    resonance4: '招架/暴击召落连锁天雷并施加感电（受伤害 +22%），雷系架势伤害 +35%'
   },
   crimson: {
     id: 'crimson',
@@ -181,7 +187,9 @@ export const SCHOOL_META = {
     resonance2Name: '绯樱二相 · 染绯',
     resonance2: '暴击率 +10%，对带绯印目标伤害 +22%，低血处决阈值额外 +5%（无断命裂隙时提供 8% 杂兵斩杀线）',
     resonance3Name: '绯樱三相 · 尽散',
-    resonance3: '击杀带绯印或流血状态敌人时爆发半径 115px 绯樱莲波（0.85x 伤害并传染 1 层绯印），同时回复 3 点气血（0.6s 冷却）'
+    resonance3: '击杀带绯印或流血状态敌人时爆发半径 115px 绯樱莲波（0.85x 伤害并传染 1 层绯印），同时回复 3 点气血（0.6s 冷却）',
+    resonance4Name: '绯樱四相 · 血樱尽灭',
+    resonance4: '绯印爆裂直接附加双倍处决斩杀判定并回复护盾，击杀叠杀意加速'
   },
   ink: {
     id: 'ink',
@@ -192,7 +200,9 @@ export const SCHOOL_META = {
     resonance2Name: '水墨二相 · 濡毫',
     resonance2: '墨影分身、护身飞剑、墨符与太极阵持续时间 +30%，水墨系伤害 +22%',
     resonance3Name: '水墨三相 · 泼彩',
-    resonance3: '每次释放居合时在起点生成 2 枚追敌墨符（附带 1.2s 减速），并立即刷新所有护身剑影的命中冷却'
+    resonance3: '每次释放居合时在起点生成 2 枚追敌墨符（附带 1.2s 减速），并立即刷新所有护身剑影的命中冷却',
+    resonance4Name: '水墨四相 · 墨海无涯',
+    resonance4: '所有水墨实体与墨域范围 +30%、伤害 +35%，墨影复刻必定暴击'
   },
   heavy: {
     id: 'heavy',
@@ -203,7 +213,9 @@ export const SCHOOL_META = {
     resonance2Name: '崩山二相 · 磐石',
     resonance2: '重斩与蓄力破甲斩伤害 +22%，每房间开战获得 15 点护盾，受击击退减半',
     resonance3Name: '崩山三相 · 裂岳',
-    resonance3: '对破势目标的重斩暴击倍率提升至 2.0x；敌兵被击退撞击墙垣或庭院器具时承受 2.0x 崩撞伤害并眩晕 1.1s'
+    resonance3: '对破势目标的重斩暴击倍率提升至 2.0x；敌兵被击退撞击墙垣或庭院器具时承受 2.0x 崩撞伤害并眩晕 1.1s',
+    resonance4Name: '崩山四相 · 裂岳碎穹',
+    resonance4: '重斩/破甲斩附带碎甲（无视 50% 减伤）与裂地冲击线，开战护盾翻倍'
   }
 };
 
@@ -225,6 +237,13 @@ export const RARITY_META = {
     color: '#c48a28',
     border: 'rgba(216, 178, 104, 0.82)',
     bgTint: 'rgba(255, 248, 229, 0.92)'
+  },
+  ascended: {
+    name: '破界超凡',
+    color: '#b83232',
+    accent: '#e8a934',
+    border: 'rgba(232, 169, 52, 0.92)',
+    bgTint: 'rgba(184, 50, 50, 0.14)'
   }
 };
 

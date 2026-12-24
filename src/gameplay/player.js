@@ -11,6 +11,8 @@ import {
   getPerkLevel,
   hasRelic,
   getResonanceTier,
+  scalePerkVal,
+  advanceGaleStep,
   getAllTargets,
   getParryWindowBounds,
   getPlayerDamageStats,
@@ -117,6 +119,12 @@ export function createPlayer(weapon, metaBonuses = {}) {
     weapon: w,
     iaiChainWindow: 0,
     iaiChainCount: 0,
+    attackSpeedMult: 1.0,
+    critMultBonus: 0,
+    galeStepStacks: 0,
+    galeStepSpeedTimer: 0,
+    crimsonTempestStacks: 0,
+    crimsonTempestTimer: 0,
     unyieldingActive: false,
     dead: false
   };
@@ -247,6 +255,9 @@ function performEvadeDash(player, moveX, moveY, state) {
   state.vfx?.spawnAfterimage?.(player.x, player.y, player.facing, pal.scarfColor || '#3b6ea8', player.bobY || 0);
   state.vfx?.applyWindImpulse?.(player.x, player.y, Math.atan2(ny, nx), 120, 220);
 
+  // Gale Step perk: dash builds wind step stacks -> 3 triggers cross emerald sword waves
+  advanceGaleStep(state, Math.atan2(ny, nx));
+
   // Lotus Evade perk: drop delayed blooming lotus seal at departure point
   const lotusLv = getPerkLevel(state, 'lotus_evade');
   if (lotusLv > 0) {
@@ -255,10 +266,10 @@ function performEvadeDash(player, moveX, moveY, state) {
     state.lotusSeals.push({
       x: player.x,
       y: player.y,
-      radius: lotusLv >= 2 ? 84 : 68,
+      radius: lotusLv >= 4 ? Math.min(130, 84 + (lotusLv - 3) * 8) : (lotusLv >= 2 ? 84 : 68),
       timer: 0.50,
       maxTimer: 0.50,
-      damage: Math.round(dmgStats.baseDamage * [0, 0.75, 1.15, 1.60][lotusLv]),
+      damage: Math.round(dmgStats.baseDamage * scalePerkVal(lotusLv, 0.75, 1.15, 1.60, 0.30)),
       marks: lotusLv >= 2 ? 2 : 0,
       isTwin: false
     });
@@ -357,6 +368,13 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
     player.iaiChainWindow = Math.max(0, player.iaiChainWindow - safeDt);
     if (player.iaiChainWindow <= 0) player.iaiChainCount = 0;
   }
+  if ((player.galeStepSpeedTimer || 0) > 0) {
+    player.galeStepSpeedTimer = Math.max(0, player.galeStepSpeedTimer - safeDt);
+  }
+  if ((player.crimsonTempestTimer || 0) > 0) {
+    player.crimsonTempestTimer = Math.max(0, player.crimsonTempestTimer - safeDt);
+    if (player.crimsonTempestTimer <= 0) player.crimsonTempestStacks = 0;
+  }
 
   // Recharge Iai charges
   if (player.iaiCharges < player.iaiMaxCharges) {
@@ -415,6 +433,7 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
       if (!player._iaiSheathePlayed) {
         player._iaiSheathePlayed = true;
         state.audio?.playSheatheClick?.();
+        state.vfx?.spawnSheatheGlint?.(player.x, player.y, pal.iaiColor || '#df4c6b');
       }
     }
   } else if ((player.iaiBrakeTimer || 0) > 0) {
@@ -444,7 +463,9 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
       player.chargeTimer = (player.chargeTimer || 0) + safeDt;
       if (player.chargeTimer >= 0.30 && !player.chargeReadySignaled) {
         player.chargeReadySignaled = true;
+        const chargePal = (player.weapon && player.weapon.palette) || {};
         state.audio?.playChargeReady?.();
+        state.vfx?.spawnChargeGlint?.(player.x, player.y, player.aimAngle, chargePal.iaiColor || '#e8a934');
         state.vfx?.spawnShockwave?.(player.x, player.y, 44, '#e8a934', 2.4);
       }
       if (player.chargeTimer >= 0.75) {
@@ -539,7 +560,14 @@ export function updatePlayer(player, input, state, dt, timeSec = 0) {
   // Compute movement speed with relic/perk/resonance bonuses
   let moveSpeed = ws.moveSpeed || 318;
   if (hasRelic(state, 'wind_chime')) moveSpeed *= 1.10;
+  if (hasRelic(state, 'shura_bell') && (state.shuraBellStacks || 0) > 0) {
+    moveSpeed *= 1 + Math.min(25, state.shuraBellStacks) * 0.015;
+  }
   if (getResonanceTier(state, 'wind') >= 3) moveSpeed *= 1.14;
+  if ((player.galeStepSpeedTimer || 0) > 0) moveSpeed *= 1.18;
+  if ((player.crimsonTempestTimer || 0) > 0 && (player.crimsonTempestStacks || 0) > 0) {
+    moveSpeed *= 1 + player.crimsonTempestStacks * 0.04;
+  }
   if (getPerkLevel(state, 'still_water') >= 2 && player.stillWaterTimer > 0) moveSpeed *= 1.15;
 
   // Exponential lunge impulse damping (Math.pow(0.0004, dt))

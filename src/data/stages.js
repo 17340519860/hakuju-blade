@@ -4,6 +4,7 @@
 
 import { ARENA } from '../core/constants.js';
 import { pick, rand, randInt, shuffle } from '../core/math.js';
+import { PERK_BASE_MAX_LEVEL, getActiveResonances } from './perks.js';
 
 export const ACTS = [
   {
@@ -53,7 +54,9 @@ const SHURA_AFFIX_POOL = [
   'volatile',
   'phantom',
   'frenzied',
-  'thunderbound'
+  'thunderbound',
+  'soul_drain',
+  'blade_mirror'
 ];
 
 export const ELITE_AFFIX_META = {
@@ -136,6 +139,26 @@ export const ELITE_AFFIX_META = {
     color: '#2574a9',
     ring: 'rgba(37, 116, 169, 0.60)',
     bgTint: 'rgba(37, 116, 169, 0.12)'
+  },
+  soul_drain: {
+    id: 'soul_drain',
+    glyph: '噬',
+    name: '噬魂结界',
+    shortDesc: '周期展开吸魂法阵回复邻敌架势并汲取护盾',
+    counterplay: '重斩/居合/弹反破阵触发全屏反噬破势并补满护盾',
+    color: '#7c3aed',
+    ring: 'rgba(124, 58, 237, 0.62)',
+    bgTint: 'rgba(124, 58, 237, 0.13)'
+  },
+  blade_mirror: {
+    id: 'blade_mirror',
+    glyph: '反',
+    name: '残心反刺',
+    shortDesc: '连受 3 次轻斩进入白金架刀反制姿态，轻斩将被震刀反刺',
+    counterplay: '蓄力重斩/居合劈碎反制或招架其反刺直接绝杀破势',
+    color: '#d97706',
+    ring: 'rgba(217, 119, 6, 0.62)',
+    bgTint: 'rgba(217, 119, 6, 0.13)'
   },
   // Backward-compatible aliases
   swift: {
@@ -261,6 +284,28 @@ export const SHURA_EDICTS = [
     risk: '拖延战局时增援提前涌入，近战同时出招上限 +1',
     reward: '速决斩敌额外获得 20% 碎银与玉魂，击杀触发 12% 疾风加速',
     desc: '援军加速压境且近战令牌上限 +1，但激进斩杀获 +20% 赏金与击杀移速爆发。'
+  },
+  {
+    id: 'edict_mirror_duel',
+    name: '剑镜反锋 · 破招',
+    title: '剑镜反锋',
+    glyph: '反',
+    color: '#d97706',
+    bgTint: 'rgba(217, 119, 6, 0.13)',
+    risk: '近战精锐更频繁获得残心反刺与噬魂结界',
+    reward: '破招或破阵返还 1 层居合，并引发 2.5 倍破势震爆',
+    desc: '近战精锐频繁展开残心反刺与噬魂结界，但破招/破阵将返还 1 层居合且引发 2.5 倍破势震爆。'
+  },
+  {
+    id: 'edict_overlord_hunt',
+    name: '修罗追猎 · 赏金',
+    title: '修罗追猎',
+    glyph: '猎',
+    color: '#7c3aed',
+    bgTint: 'rgba(124, 58, 237, 0.13)',
+    risk: '每间交锋房必降临三词缀修罗猎手突袭',
+    reward: '斩杀猎手必掉落神锻淬炼加成与巨额纹银玉魂',
+    desc: '每间交锋房必降临三词缀修罗猎手突袭，斩杀猎手必得 1 枚神锻淬玉强化与丰厚纹银玉魂。'
   }
 ];
 
@@ -519,92 +564,214 @@ export function generateActMap(actIndex = 0, shuraDepth = 0) {
   return nodes;
 }
 
+function extractPerkLevels(run) {
+  if (!run || !run.perks) return [];
+  const src = run.perks;
+  if (src instanceof Map) {
+    return Array.from(src.values()).map((v) => (typeof v === 'number' ? v : (v && v.level) || 0));
+  }
+  if (Array.isArray(src)) {
+    return src.map((entry) => (typeof entry === 'string' ? 1 : (entry && entry.level) || 1));
+  }
+  return Object.values(src).map((v) => (typeof v === 'number' ? v : (v && v.level) || 0));
+}
+
+export function computePlayerPowerScore(run) {
+  if (!run || typeof run !== 'object') return 1.0;
+
+  const levels = extractPerkLevels(run);
+  let totalPerkLevels = 0;
+  let ascendedLevels = 0;
+  for (let i = 0; i < levels.length; i += 1) {
+    const lv = Math.max(0, Number(levels[i]) || 0);
+    totalPerkLevels += lv;
+    if (lv > PERK_BASE_MAX_LEVEL) {
+      ascendedLevels += lv - PERK_BASE_MAX_LEVEL;
+    }
+  }
+
+  const resonances = getActiveResonances(run);
+  let resScore = 0;
+  for (let i = 0; i < resonances.length; i += 1) {
+    const tier = resonances[i]?.tier || 2;
+    if (tier === 4) resScore += 0.68;
+    else if (tier === 3) resScore += 0.34;
+    else resScore += 0.16;
+  }
+
+  const relicCount = Array.isArray(run.relics) ? run.relics.length : 0;
+  let forgeTotal = 0;
+  if (run.forgeStacks && typeof run.forgeStacks === 'object') {
+    for (const val of Object.values(run.forgeStacks)) {
+      forgeTotal += Math.max(0, Number(val) || 0);
+    }
+  }
+  const eternalStacks = Math.max(0, Number(run.eternalEdgeStacks) || 0);
+
+  const damageMult = Math.max(
+    1.0,
+    Number(run.effectiveDamageMult ?? run.player?.damageMult ?? run.damageMult) || 1.0
+  );
+  const postureDmgMult = Math.max(
+    1.0,
+    Number(run.effectivePostureDmgMult ?? run.player?.postureDmgMult ?? run.postureDmgMult) || 1.0
+  );
+  const critMultBonus = Math.max(0, Number(run.player?.critMultBonus ?? run.metaBonuses?.critDmgBonus) || 0);
+  const attackSpeedMult = Math.max(1.0, Number(run.player?.attackSpeedMult ?? run.metaBonuses?.attackSpeedMult) || 1.0);
+
+  const perkScore = totalPerkLevels * 0.065 + ascendedLevels * 0.14;
+  const relicScore = relicCount * 0.14;
+  const forgeScore = forgeTotal * 0.16 + eternalStacks * 0.045;
+  const statScore = Math.max(0, damageMult - 1.0) * 0.45
+    + Math.max(0, postureDmgMult - 1.0) * 0.22
+    + critMultBonus * 0.35
+    + Math.max(0, attackSpeedMult - 1.0) * 0.40;
+
+  return Number((1.0 + perkScore + resScore + relicScore + forgeScore + statScore).toFixed(3));
+}
+
+export function computeAdaptivePressure(run, shuraDepth = 0) {
+  if (!run || typeof run !== 'object') return 1.0;
+  const depth = Math.max(0, Math.floor(Number(shuraDepth ?? run.shuraDepth) || 0));
+  const actIdx = Math.max(0, Math.floor(Number(run.actIndex) || 0));
+  const col = Math.max(0, Math.min(6, Math.floor(Number(run.currentNodeCol) || 0)));
+
+  const power = computePlayerPowerScore(run);
+  const expectedPower = depth === 0
+    ? 1.0 + actIdx * 1.15 + col * 0.22
+    : 4.2 + (depth - 1) * 1.85 + (actIdx % ACTS.length) * 0.65 + col * 0.16;
+
+  const ratio = power / Math.max(0.8, expectedPower);
+  if (ratio <= 1.0) return 1.0;
+
+  const excess = ratio - 1.0;
+  const pressure = 1.0 + Math.min(1.6, excess * 0.85) + Math.max(0, excess - 1.88) * 0.48;
+  return Number(pressure.toFixed(3));
+}
+
 function pickShuraAffix(exclude = []) {
   const skip = new Set(exclude.filter(Boolean));
   const candidates = SHURA_AFFIX_POOL.filter((a) => !skip.has(a));
   return pick(candidates.length > 0 ? candidates : SHURA_AFFIX_POOL);
 }
 
-function makeShuraEntry(type, count, shuraDepth, preferredPrimary = null, preferredSecondary = null, allowDual = false) {
+function makeShuraEntry(
+  type,
+  count,
+  shuraDepth,
+  preferredPrimary = null,
+  preferredSecondary = null,
+  allowDual = false,
+  allowTriple = false,
+  preferredTertiary = null
+) {
   const primary = preferredPrimary || pickShuraAffix();
   const secondary = allowDual
     ? (preferredSecondary && preferredSecondary !== primary
       ? preferredSecondary
       : pickShuraAffix([primary]))
     : null;
+  const tertiary = (allowDual && allowTriple)
+    ? (preferredTertiary && preferredTertiary !== primary && preferredTertiary !== secondary
+      ? preferredTertiary
+      : pickShuraAffix([primary, secondary]))
+    : null;
   const entry = { type, count, eliteAffix: primary };
   if (secondary) entry.secondaryAffix = secondary;
+  if (tertiary) entry.tertiaryAffix = tertiary;
   return entry;
 }
 
-function applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) {
-  const dualThreshold = shuraDepth >= 3;
+function applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure = 1.0) {
+  const safePressure = Math.max(1.0, Number(adaptivePressure) || 1.0);
+  const dualChance = shuraDepth >= 2 ? 1.0 : Math.min(0.9, 0.25 + col * 0.1 + Math.max(0, safePressure - 1.0) * 0.55);
+  const tripleEnabled = shuraDepth >= 3 || (shuraDepth >= 2 && safePressure >= 1.35);
+  const tripleChance = shuraDepth >= 5 ? 0.65 : (shuraDepth >= 3 ? Math.min(0.55, 0.22 + (shuraDepth - 3) * 0.12 + (safePressure - 1.0) * 0.25) : 0.2);
+
   const edictTether = hasEdict(activeEdicts, 'edict_blood_tether');
   const edictMirror = hasEdict(activeEdicts, 'edict_mirror_court');
   const edictDuel = hasEdict(activeEdicts, 'edict_blade_duel');
   const edictPyre = hasEdict(activeEdicts, 'edict_crimson_pyre');
+  const edictMirrorDuel = hasEdict(activeEdicts, 'edict_mirror_duel');
 
-  // Target count of elite-affixed enemies across combat waves:
-  // Shura 1: 1-2, Shura 2: 2-3, Shura 3+: 3-4 with dual affixes!
-  let eliteQuota = shuraDepth === 1 ? (col >= 3 ? 2 : 1) : (shuraDepth === 2 ? (col >= 3 ? 3 : 2) : Math.min(5, 2 + Math.floor(shuraDepth * 0.8)));
+  const pressureBonus = safePressure >= 1.25 ? Math.min(3, Math.floor((safePressure - 1.0) * 2.2)) : 0;
+  let eliteQuota = (shuraDepth === 1
+    ? (col >= 3 ? 3 : 2)
+    : (shuraDepth === 2 ? (col >= 3 ? 4 : 3) : Math.min(7, 3 + Math.floor(shuraDepth * 0.85))))
+    + pressureBonus;
+
   const meleeTypes = new Set(['ronin', 'samurai', 'ninja', 'lancer']);
   const rangedTypes = new Set(['talisman', 'parasol', 'monk']);
 
   for (let wIdx = 0; wIdx < waves.length; wIdx++) {
     const wave = waves[wIdx];
-    let hasTether = wave.some((e) => e.eliteAffix === 'tether' || e.secondaryAffix === 'tether');
+    let hasTether = wave.some((e) => e.eliteAffix === 'tether' || e.secondaryAffix === 'tether' || e.tertiaryAffix === 'tether');
 
     for (let i = 0; i < wave.length && eliteQuota > 0; i++) {
       const entry = wave[i];
       if (!entry || entry.eliteAffix) continue;
 
       let chosenAffix = pickShuraAffix();
-      if (edictDuel && meleeTypes.has(entry.type) && Math.random() < 0.55) chosenAffix = 'duelist';
+      if (edictMirrorDuel && meleeTypes.has(entry.type) && Math.random() < 0.62) chosenAffix = pick(['blade_mirror', 'soul_drain']);
+      else if (edictDuel && meleeTypes.has(entry.type) && Math.random() < 0.55) chosenAffix = 'duelist';
       else if (edictMirror && rangedTypes.has(entry.type) && Math.random() < 0.65) chosenAffix = 'mirror';
       else if (edictPyre && (entry.type === 'bomber' || entry.type === 'lancer') && Math.random() < 0.55) chosenAffix = 'volatile';
-      else if (entry.type === 'samurai' && Math.random() < 0.5) chosenAffix = pick(['vanguard', 'tether', 'duelist']);
-      else if (entry.type === 'monk' && Math.random() < 0.6) chosenAffix = 'thunderbound';
-      else if (entry.type === 'ninja' && Math.random() < 0.55) chosenAffix = pick(['phantom', 'duelist']);
-      else if (entry.type === 'talisman' && Math.random() < 0.55) chosenAffix = pick(['mirror', 'thunderbound', 'tether']);
+      else if (entry.type === 'samurai' && Math.random() < 0.52) chosenAffix = pick(['vanguard', 'tether', 'blade_mirror', 'duelist']);
+      else if (entry.type === 'monk' && Math.random() < 0.62) chosenAffix = pick(['thunderbound', 'soul_drain']);
+      else if (entry.type === 'ninja' && Math.random() < 0.55) chosenAffix = pick(['phantom', 'duelist', 'blade_mirror']);
+      else if (entry.type === 'talisman' && Math.random() < 0.55) chosenAffix = pick(['mirror', 'thunderbound', 'soul_drain']);
+
+      const rollDual = Math.random() < dualChance;
+      const rollTriple = tripleEnabled && rollDual && Math.random() < tripleChance;
 
       if (entry.count > 1) {
-        // Split 1 elite out from the pack so combat stays readable & varied
         entry.count -= 1;
-        wave.splice(i, 0, makeShuraEntry(entry.type, 1, shuraDepth, chosenAffix, null, dualThreshold));
+        wave.splice(i, 0, makeShuraEntry(entry.type, 1, shuraDepth, chosenAffix, null, rollDual, rollTriple));
         i += 1;
       } else {
         entry.eliteAffix = chosenAffix;
-        if (dualThreshold) {
+        if (rollDual) {
           entry.secondaryAffix = pickShuraAffix([chosenAffix]);
+          if (rollTriple) {
+            entry.tertiaryAffix = pickShuraAffix([chosenAffix, entry.secondaryAffix]);
+          }
         }
       }
       if (chosenAffix === 'tether') hasTether = true;
       eliteQuota -= 1;
     }
 
-    // Edict: Blood Tether guarantees a Tether commander on every combat wave
     if (edictTether && !hasTether) {
+      const allowD = Math.random() < dualChance;
+      const allowT = tripleEnabled && allowD && Math.random() < tripleChance;
       wave.unshift(makeShuraEntry(
         actIdx === 0 ? 'samurai' : (wIdx % 2 === 0 ? 'talisman' : 'samurai'),
         1,
         shuraDepth,
         'tether',
-        dualThreshold ? pickShuraAffix(['tether']) : null,
-        dualThreshold
+        allowD ? pickShuraAffix(['tether']) : null,
+        allowD,
+        allowT
       ));
     }
 
-    // Edict: Mirror Court adds a deflectable mirror ranged foe on deeper waves
-    if (edictMirror && wIdx >= 1 && !wave.some((e) => e.eliteAffix === 'mirror' || e.secondaryAffix === 'mirror')) {
-      wave.push(makeShuraEntry('talisman', 1, shuraDepth, 'mirror', null, dualThreshold && shuraDepth >= 4));
+    if (edictMirror && wIdx >= 1 && !wave.some((e) => e.eliteAffix === 'mirror' || e.secondaryAffix === 'mirror' || e.tertiaryAffix === 'mirror')) {
+      const allowD = Math.random() < dualChance;
+      const allowT = tripleEnabled && allowD && shuraDepth >= 4;
+      wave.push(makeShuraEntry('talisman', 1, shuraDepth, 'mirror', null, allowD, allowT));
+    }
+
+    if (edictMirrorDuel && wIdx >= 1 && !wave.some((e) => e.eliteAffix === 'blade_mirror' || e.eliteAffix === 'soul_drain')) {
+      const allowD = shuraDepth >= 2 || Math.random() < dualChance;
+      wave.push(makeShuraEntry('samurai', 1, shuraDepth, 'blade_mirror', 'soul_drain', allowD, tripleEnabled));
     }
   }
 
   return waves;
 }
 
-function makeActCombatWaves(actIdx, col, shuraDepth, activeEdicts = []) {
-  const depthBoost = Math.min(3, Math.floor(shuraDepth / 2));
+function makeActCombatWaves(actIdx, col, shuraDepth, activeEdicts = [], adaptivePressure = 1.0) {
+  const depthBoost = Math.min(7, Math.floor((shuraDepth + 1) / 2));
 
   if (actIdx === 0) {
     if (col === 0) {
@@ -612,115 +779,118 @@ function makeActCombatWaves(actIdx, col, shuraDepth, activeEdicts = []) {
         [{ type: 'ronin', count: 3 + depthBoost }],
         [
           { type: 'ronin', count: 2 + depthBoost },
-          { type: 'talisman', count: 1 }
+          { type: 'talisman', count: 1 + Math.floor(depthBoost / 2) }
         ]
       ];
-      return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) : waves;
+      return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure) : waves;
     }
     if (col === 1) {
       const waves = [
         [
           { type: 'ronin', count: 2 + depthBoost },
-          { type: 'talisman', count: 1 }
+          { type: 'talisman', count: 1 + Math.floor(depthBoost / 2) }
         ],
         [
           { type: 'ronin', count: 2 + depthBoost },
           { type: 'talisman', count: 1 },
-          { type: 'bomber', count: 1 }
+          { type: 'bomber', count: 1 + (shuraDepth >= 3 ? 1 : 0) }
         ]
       ];
-      return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) : waves;
+      return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure) : waves;
     }
     const waves = [
       [
         { type: 'ronin', count: 2 + depthBoost },
-        { type: 'talisman', count: 2 }
+        { type: 'talisman', count: 2 + Math.floor(depthBoost / 3) }
       ],
       [
-        { type: 'samurai', count: 1 },
-        { type: 'ronin', count: 2 },
+        { type: 'samurai', count: 1 + (shuraDepth >= 3 ? 1 : 0) },
+        { type: 'ronin', count: 2 + Math.floor(depthBoost / 2) },
         { type: 'bomber', count: 1 + (col >= 3 ? 1 : 0) }
       ]
     ];
     if (col >= 4 || shuraDepth >= 2) {
       waves.push([
-        { type: 'lancer', count: 1 },
+        { type: 'lancer', count: 1 + Math.floor(depthBoost / 2) },
         { type: 'samurai', count: 1 },
         { type: 'talisman', count: 1 + (shuraDepth > 0 ? 1 : 0) }
       ]);
     }
-    return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) : waves;
+    return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure) : waves;
   }
 
   if (actIdx === 1) {
     const waves = [
       [
         { type: 'ninja', count: 2 + depthBoost },
-        { type: 'talisman', count: 2 }
+        { type: 'talisman', count: 2 + Math.floor(depthBoost / 3) }
       ],
       [
-        { type: 'parasol', count: 1 },
+        { type: 'parasol', count: 1 + (shuraDepth >= 3 ? 1 : 0) },
         { type: 'lancer', count: 1 + depthBoost },
         { type: 'ronin', count: 2 }
       ]
     ];
     if (col >= 2 || shuraDepth > 0) {
       waves.push([
-        { type: 'samurai', count: 1 },
-        { type: 'ninja', count: 2 },
+        { type: 'samurai', count: 1 + (shuraDepth >= 4 ? 1 : 0) },
+        { type: 'ninja', count: 2 + Math.floor(depthBoost / 2) },
         { type: 'bomber', count: 1 }
       ]);
     }
     if (col >= 4 && waves[2]) {
-      waves[2].push({ type: 'monk', count: 1 });
+      waves[2].push({ type: 'monk', count: 1 + (shuraDepth >= 4 ? 1 : 0) });
     }
-    return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) : waves;
+    return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure) : waves;
   }
 
   // actIdx >= 2: 云海白玉天坛精锐混编
   const lateBoost = col >= 4 ? 1 : 0;
   const waves = [
     [
-      { type: 'lancer', count: 2 + (col >= 5 ? 1 : 0) },
+      { type: 'lancer', count: 2 + (col >= 5 ? 1 : 0) + Math.floor(depthBoost / 2) },
       { type: 'talisman', count: 2 + depthBoost }
     ],
     [
-      { type: 'monk', count: 1 },
+      { type: 'monk', count: 1 + (shuraDepth >= 3 ? 1 : 0) },
       { type: 'parasol', count: 1 + (col >= 4 && shuraDepth > 0 ? 1 : 0) },
-      { type: 'ninja', count: 2 + lateBoost }
+      { type: 'ninja', count: 2 + lateBoost + Math.floor(depthBoost / 2) }
     ],
     [
       { type: 'samurai', count: 1 + (shuraDepth > 0 || col >= 4 ? 1 : 0) },
       { type: 'lancer', count: 1 + (col >= 3 ? 1 : 0) },
-      { type: 'bomber', count: 1 }
+      { type: 'bomber', count: 1 + (shuraDepth >= 3 ? 1 : 0) }
     ]
   ];
-  return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts) : waves;
+  return shuraDepth >= 1 ? applyShuraCombatMutations(waves, actIdx, col, shuraDepth, activeEdicts, adaptivePressure) : waves;
 }
 
-function makeEliteWaves(actIdx, col, shuraDepth, activeEdicts = []) {
+function makeEliteWaves(actIdx, col, shuraDepth, activeEdicts = [], adaptivePressure = 1.0) {
   if (shuraDepth >= 1) {
-    const extra = Math.min(2, Math.floor(shuraDepth / 2));
-    const allowDual = shuraDepth >= 3;
-    const bossCapDual = shuraDepth >= 2;
+    const safePressure = Math.max(1.0, Number(adaptivePressure) || 1.0);
+    const extra = Math.min(6, Math.floor((shuraDepth + 1) / 2));
+    const allowDual = shuraDepth >= 2 || col >= 3 || safePressure >= 1.2;
+    const bossCapDual = shuraDepth >= 1;
+    const allowTriple = shuraDepth >= 3 || (shuraDepth >= 2 && safePressure >= 1.35);
     const lateBoost = col >= 4 ? 1 : 0;
     const hasTetherEdict = hasEdict(activeEdicts, 'edict_blood_tether');
+    const hasMirrorDuel = hasEdict(activeEdicts, 'edict_mirror_duel');
 
     if (actIdx === 0) {
       return [
         [
-          makeShuraEntry('samurai', 1, shuraDepth, 'tether', 'vanguard', allowDual),
-          makeShuraEntry('talisman', 1, shuraDepth, 'mirror', null, allowDual),
+          makeShuraEntry('samurai', 1, shuraDepth, 'tether', hasMirrorDuel ? 'blade_mirror' : 'vanguard', bossCapDual, allowTriple),
+          makeShuraEntry('talisman', 1, shuraDepth, 'mirror', 'soul_drain', allowDual, false),
           { type: 'ronin', count: 2 + extra }
         ],
         [
-          makeShuraEntry('ninja', 1, shuraDepth, 'duelist', 'phantom', allowDual),
-          makeShuraEntry('lancer', 1, shuraDepth, 'volatile', null, allowDual),
+          makeShuraEntry('ninja', 1, shuraDepth, hasMirrorDuel ? 'blade_mirror' : 'duelist', 'phantom', allowDual, allowTriple),
+          makeShuraEntry('lancer', 1, shuraDepth, 'volatile', null, allowDual, false),
           { type: 'bomber', count: 1 + lateBoost }
         ],
         [
-          makeShuraEntry('samurai', 1, shuraDepth, 'vanguard', hasTetherEdict ? 'tether' : 'frenzied', bossCapDual),
-          makeShuraEntry('talisman', 1, shuraDepth, 'thunderbound', null, allowDual),
+          makeShuraEntry('samurai', 1, shuraDepth, 'vanguard', hasTetherEdict ? 'tether' : 'frenzied', bossCapDual, allowTriple, 'soul_drain'),
+          makeShuraEntry('talisman', 1, shuraDepth, 'thunderbound', 'soul_drain', allowDual, allowTriple),
           { type: 'lancer', count: 1 + extra }
         ]
       ];
@@ -729,18 +899,18 @@ function makeEliteWaves(actIdx, col, shuraDepth, activeEdicts = []) {
     if (actIdx === 1) {
       return [
         [
-          makeShuraEntry('samurai', 1, shuraDepth, 'tether', 'vanguard', allowDual),
-          makeShuraEntry('talisman', 1, shuraDepth, 'mirror', null, allowDual),
+          makeShuraEntry('samurai', 1, shuraDepth, 'tether', 'vanguard', bossCapDual, allowTriple),
+          makeShuraEntry('talisman', 1, shuraDepth, 'mirror', 'soul_drain', allowDual, false),
           { type: 'ninja', count: 2 + extra }
         ],
         [
-          makeShuraEntry('parasol', 1, shuraDepth, 'mirror', 'thunderbound', allowDual),
-          makeShuraEntry('ninja', 1, shuraDepth, 'duelist', 'phantom', allowDual),
-          makeShuraEntry('lancer', 1, shuraDepth, 'volatile', null, allowDual)
+          makeShuraEntry('parasol', 1, shuraDepth, 'mirror', 'thunderbound', allowDual, allowTriple),
+          makeShuraEntry('ninja', 1, shuraDepth, hasMirrorDuel ? 'blade_mirror' : 'duelist', 'phantom', allowDual, allowTriple),
+          makeShuraEntry('lancer', 1, shuraDepth, 'volatile', 'blade_mirror', allowDual, false)
         ],
         [
-          makeShuraEntry('monk', 1, shuraDepth, 'thunderbound', hasTetherEdict ? 'tether' : 'mirror', bossCapDual),
-          makeShuraEntry('samurai', 1, shuraDepth, 'duelist', 'frenzied', allowDual),
+          makeShuraEntry('monk', 1, shuraDepth, 'thunderbound', hasTetherEdict ? 'tether' : 'soul_drain', bossCapDual, allowTriple, 'mirror'),
+          makeShuraEntry('samurai', 1, shuraDepth, 'duelist', 'frenzied', bossCapDual, allowTriple, 'blade_mirror'),
           { type: 'bomber', count: 1 + lateBoost }
         ]
       ];
@@ -748,21 +918,21 @@ function makeEliteWaves(actIdx, col, shuraDepth, activeEdicts = []) {
 
     return [
       [
-        makeShuraEntry('samurai', 1, shuraDepth, 'tether', 'vanguard', bossCapDual),
-        makeShuraEntry('talisman', 1, shuraDepth, 'mirror', 'thunderbound', allowDual),
-        makeShuraEntry('ninja', 1, shuraDepth, 'duelist', 'phantom', allowDual),
+        makeShuraEntry('samurai', 1, shuraDepth, 'tether', 'vanguard', bossCapDual, allowTriple, 'blade_mirror'),
+        makeShuraEntry('talisman', 1, shuraDepth, 'mirror', 'thunderbound', allowDual, allowTriple, 'soul_drain'),
+        makeShuraEntry('ninja', 1, shuraDepth, 'duelist', 'phantom', allowDual, allowTriple),
         { type: 'lancer', count: 1 + extra }
       ],
       [
-        makeShuraEntry('parasol', 1, shuraDepth, 'mirror', 'tether', allowDual),
-        makeShuraEntry('lancer', 1, shuraDepth, 'volatile', 'frenzied', allowDual),
-        makeShuraEntry('ronin', 1, shuraDepth, 'duelist', null, allowDual),
+        makeShuraEntry('parasol', 1, shuraDepth, 'mirror', 'tether', allowDual, allowTriple),
+        makeShuraEntry('lancer', 1, shuraDepth, 'volatile', 'frenzied', allowDual, allowTriple),
+        makeShuraEntry('ronin', 1, shuraDepth, hasMirrorDuel ? 'blade_mirror' : 'duelist', 'soul_drain', allowDual, false),
         { type: 'bomber', count: 1 + lateBoost }
       ],
       [
-        makeShuraEntry('monk', 1, shuraDepth, 'thunderbound', 'vanguard', bossCapDual),
-        makeShuraEntry('samurai', 1, shuraDepth, 'vanguard', 'frenzied', bossCapDual),
-        makeShuraEntry('ninja', 1, shuraDepth, 'phantom', 'duelist', allowDual),
+        makeShuraEntry('monk', 1, shuraDepth, 'thunderbound', 'soul_drain', bossCapDual, allowTriple, 'vanguard'),
+        makeShuraEntry('samurai', 1, shuraDepth, 'vanguard', 'frenzied', bossCapDual, allowTriple, 'blade_mirror'),
+        makeShuraEntry('ninja', 1, shuraDepth, 'phantom', 'duelist', allowDual, allowTriple),
         { type: 'talisman', count: 1 + extra }
       ]
     ];
@@ -820,28 +990,47 @@ function makeEliteWaves(actIdx, col, shuraDepth, activeEdicts = []) {
   ];
 }
 
-export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', shuraDepth = 0, activeEdicts = []) {
+export function getEncounterConfig(
+  actIndex = 0,
+  col = 0,
+  nodeType = 'combat',
+  shuraDepth = 0,
+  activeEdicts = [],
+  adaptivePressure = 1
+) {
   const safeAct = Math.max(0, Math.min(ACTS.length - 1, actIndex % ACTS.length));
   const safeDepth = Math.max(0, Number(shuraDepth) || 0);
+  const safePressure = Math.max(1.0, Number(adaptivePressure) || 1.0);
   const edictIds = normalizeEdictIds(activeEdicts);
   const props = buildArenaProps(nodeType, safeAct);
 
   const hasThunderAltar = edictIds.includes('edict_thunder_altar');
   const hasRelentless = edictIds.includes('edict_relentless_tide');
-  const shuraSilverMult = Number(((1 + safeDepth * 0.25) * (safeDepth > 0 && hasRelentless ? 1.2 : 1.0)).toFixed(3));
+  const hasOverlordHunt = edictIds.includes('edict_overlord_hunt');
+  const shuraSilverMult = Number(
+    ((1 + safeDepth * 0.28)
+      * (safeDepth > 0 && hasRelentless ? 1.2 : 1.0)
+      * (safeDepth > 0 && hasOverlordHunt ? 1.22 : 1.0)).toFixed(3)
+  );
   const shuraJadeBonus = safeDepth > 0
-    ? safeDepth * 8 + (hasRelentless ? Math.round(safeDepth * 3 + 4) : 0)
+    ? safeDepth * 10
+      + (hasRelentless ? Math.round(safeDepth * 3 + 4) : 0)
+      + (hasOverlordHunt ? Math.round(safeDepth * 4 + 8) : 0)
     : 0;
+  const pressureTempoCut = safePressure > 1.0 ? Math.min(2.2, (safePressure - 1.0) * 1.1) : 0;
   const beaconInterval = safeDepth > 0
     ? (hasThunderAltar
-      ? Math.max(8.0, 11.0 - (safeDepth - 1) * 0.5)
-      : Math.max(9.5, 13.0 - (safeDepth - 1) * 0.7))
+      ? Math.max(4.5, 10.5 - (safeDepth - 1) * 0.65 - pressureTempoCut)
+      : Math.max(5.5, 12.5 - (safeDepth - 1) * 0.75 - pressureTempoCut))
     : 0;
   const reinforceGraceSec = safeDepth > 0
     ? (hasRelentless
-      ? Math.max(4.5, 7.5 - safeDepth * 0.5)
-      : Math.max(6.5, 10.5 - safeDepth * 0.6))
+      ? Math.max(2.6, 6.8 - safeDepth * 0.52 - pressureTempoCut * 0.5)
+      : Math.max(3.6, 9.6 - safeDepth * 0.62 - pressureTempoCut * 0.5))
     : 0;
+  const hasShuraHunter = (nodeType === 'combat' || nodeType === 'elite')
+    && safeDepth > 0
+    && (hasOverlordHunt || safePressure >= 1.25 || (safeDepth >= 2 && nodeType === 'elite'));
 
   if (nodeType === 'teahouse' || nodeType === 'shop' || nodeType === 'shrine') {
     return {
@@ -854,7 +1043,9 @@ export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', s
       reinforceGraceSec: 0,
       shuraSilverMult,
       shuraJadeBonus,
-      activeEdicts: edictIds
+      activeEdicts: edictIds,
+      adaptivePressure: safePressure,
+      hasShuraHunter: false
     };
   }
 
@@ -869,13 +1060,15 @@ export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', s
       reinforceGraceSec: 0,
       shuraSilverMult,
       shuraJadeBonus,
-      activeEdicts: edictIds
+      activeEdicts: edictIds,
+      adaptivePressure: safePressure,
+      hasShuraHunter: false
     };
   }
 
   if (nodeType === 'elite') {
     return {
-      waves: makeEliteWaves(safeAct, col, safeDepth, edictIds),
+      waves: makeEliteWaves(safeAct, col, safeDepth, edictIds, safePressure),
       props,
       rewardSilver: Math.round((78 + safeAct * 24 + col * 8) * shuraSilverMult),
       rewardJade: Math.round(28 + safeAct * 12 + shuraJadeBonus),
@@ -884,12 +1077,14 @@ export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', s
       reinforceGraceSec,
       shuraSilverMult,
       shuraJadeBonus,
-      activeEdicts: edictIds
+      activeEdicts: edictIds,
+      adaptivePressure: safePressure,
+      hasShuraHunter
     };
   }
 
   return {
-    waves: makeActCombatWaves(safeAct, col, safeDepth, edictIds),
+    waves: makeActCombatWaves(safeAct, col, safeDepth, edictIds, safePressure),
     props,
     rewardSilver: Math.round((46 + safeAct * 16 + col * 7 + randInt(-3, 5)) * shuraSilverMult),
     rewardJade: Math.round(14 + safeAct * 7 + shuraJadeBonus),
@@ -898,6 +1093,8 @@ export function getEncounterConfig(actIndex = 0, col = 0, nodeType = 'combat', s
     reinforceGraceSec,
     shuraSilverMult,
     shuraJadeBonus,
-    activeEdicts: edictIds
+    activeEdicts: edictIds,
+    adaptivePressure: safePressure,
+    hasShuraHunter
   };
 }

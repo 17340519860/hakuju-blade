@@ -174,8 +174,18 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
   const meta = ENEMY_CATALOG[safeType];
   const scale = Math.max(0.5, actScale || 1);
   const shuraDepth = Math.max(0, Number(opts?.shuraDepth) || 0);
+  const adaptivePressure = clamp(Number(opts?.adaptivePressure ?? 1.0) || 1.0, 0.75, 2.2);
+  const isShuraHunter = Boolean(opts?.isShuraHunter);
   const secondaryAffix = (safeType !== 'dummy' && opts?.secondaryAffix && opts.secondaryAffix !== eliteAffix)
     ? opts.secondaryAffix
+    : null;
+  const tertiaryAffix = (
+    safeType !== 'dummy' &&
+    opts?.tertiaryAffix &&
+    opts.tertiaryAffix !== eliteAffix &&
+    opts.tertiaryAffix !== secondaryAffix
+  )
+    ? opts.tertiaryAffix
     : null;
   const activeEdicts = Array.isArray(opts?.activeEdicts) ? opts.activeEdicts : [];
   const hasEdict = (id) => activeEdicts.some((entry) => (typeof entry === 'string' ? entry === id : entry?.id === id));
@@ -183,18 +193,29 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
   const affixes = [];
   if (safeType !== 'dummy' && eliteAffix) affixes.push(eliteAffix);
   if (secondaryAffix && !affixes.includes(secondaryAffix)) affixes.push(secondaryAffix);
-  const tempAffixEntity = { eliteAffix: eliteAffix || null, secondaryAffix, affixes };
+  if (tertiaryAffix && !affixes.includes(tertiaryAffix)) affixes.push(tertiaryAffix);
+  const tempAffixEntity = { eliteAffix: eliteAffix || null, secondaryAffix, tertiaryAffix, affixes };
 
-  let maxHp = Math.round(base.hp * scale);
-  let maxPosture = Math.round(base.posture * (0.85 + 0.15 * scale));
+  let maxHp = Math.round(base.hp * scale * (1 + Math.max(0, adaptivePressure - 1) * 0.42));
+  let maxPosture = Math.round(base.posture * (0.62 + 0.38 * scale) * (1 + Math.max(0, adaptivePressure - 1) * 0.25));
   let speed = base.speed;
-  let damage = Math.round(base.damage * (0.82 + 0.18 * scale));
+  let damage = Math.round(base.damage * (0.82 + 0.18 * scale) * (1 + Math.max(0, adaptivePressure - 1) * 0.22));
   let atkCd = base.atkCd;
 
-  // Shura depth tempo & aggression scaling (movement & cooldowns, not pure HP sponges)
-  if (safeType !== 'dummy' && shuraDepth >= 1) {
-    speed *= 1 + Math.min(0.32, shuraDepth * 0.07);
-    atkCd *= Math.max(0.58, 1 - shuraDepth * 0.09);
+  // Shura depth & adaptivePressure tempo scaling (up to +55% speed, down to 0.38x atkCd)
+  if (safeType !== 'dummy' && (shuraDepth >= 1 || adaptivePressure > 1.05)) {
+    speed *= Math.min(1.55, 1 + shuraDepth * 0.09 + Math.max(0, adaptivePressure - 1) * 0.35);
+    atkCd *= Math.max(0.38, 1 - shuraDepth * 0.11 - Math.max(0, adaptivePressure - 1) * 0.28);
+    if (shuraDepth >= 1) {
+      maxPosture = Math.round(maxPosture * (1 + Math.min(0.50, shuraDepth * 0.10)));
+    }
+  }
+
+  if (safeType !== 'dummy' && isShuraHunter) {
+    maxHp = Math.round(maxHp * 1.20);
+    maxPosture = Math.round(maxPosture * 1.18);
+    speed *= 1.08;
+    atkCd *= 0.88;
   }
 
   if (safeType !== 'dummy' && eliteAffix) {
@@ -205,6 +226,12 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
       maxHp = Math.round(maxHp * 1.22);
       maxPosture = Math.round(maxPosture * 1.18);
       damage = Math.round(damage * 1.1);
+    }
+    if (tertiaryAffix) {
+      maxHp = Math.round(maxHp * 1.16);
+      maxPosture = Math.round(maxPosture * 1.16);
+      damage = Math.round(damage * 1.08);
+      atkCd *= 0.90;
     }
     if (hasAffix(tempAffixEntity, 'swift')) {
       speed *= 1.28;
@@ -230,6 +257,12 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
     if (hasAffix(tempAffixEntity, 'thunderbound')) {
       atkCd *= 0.90;
     }
+    if (hasAffix(tempAffixEntity, 'soul_drain')) {
+      maxHp = Math.round(maxHp * 1.14);
+    }
+    if (hasAffix(tempAffixEntity, 'blade_mirror')) {
+      atkCd *= 0.92;
+    }
   }
 
   const mirrorShields = (safeType !== 'dummy' && hasAffix(tempAffixEntity, 'mirror'))
@@ -250,7 +283,7 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
     y: y ?? ARENA.H * 0.35,
     vx: 0,
     vy: 0,
-    radius: base.radius * (secondaryAffix ? 1.18 : (eliteAffix ? 1.12 : 1.0)),
+    radius: base.radius * (tertiaryAffix ? 1.24 : (secondaryAffix ? 1.18 : (eliteAffix ? 1.12 : 1.0))) * (isShuraHunter ? 1.06 : 1.0),
     hp: maxHp,
     maxHp,
     posture: 0,
@@ -282,8 +315,23 @@ export function spawnEnemy(type, x, y, actScale = 1, eliteAffix = null, opts = {
     wallSlamCd: 0,
     eliteAffix: eliteAffix || null,
     secondaryAffix,
+    tertiaryAffix,
     affixes,
     shuraDepth,
+    adaptivePressure,
+    isShuraHunter,
+    shockedTimer: 0,
+    shockedBonus: 0,
+    armorShatteredTimer: 0,
+    soulDrainTimer: 0,
+    soulDrainMaxTimer: 2.6,
+    soulDrainRadius: 185,
+    soulDrainCd: rand(3.5, 5.5),
+    soulDrainTick: 0,
+    lightHitCounter: 0,
+    counterStanceTimer: 0,
+    counterStanceCd: 0,
+    _isCounterThrust: false,
     mirrorShields,
     mirrorAngle: rand(0, Math.PI * 2),
     mirrorShotCd: rand(2.2, 3.2),
@@ -346,6 +394,7 @@ function spawnEnemyProjectile(state, opts) {
     reflected: false,
     homing: false,
     fromMirrorCaster: Boolean(opts.fromMirrorCaster),
+    fromBossMirror: Boolean(opts.fromBossMirror),
     curveRate: opts.curveRate || 0,
     curveStopLife: opts.curveStopLife ?? 0.6,
     blastRadius: opts.blastRadius || 0,
@@ -428,9 +477,11 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
   const d = Math.hypot(dx, dy) || 0.001;
   const toPlayer = Math.atan2(dy, dx);
   const effShura = Math.max(e.shuraDepth || 0, getShuraDepth(state));
+  const effPressure = Math.max(e.adaptivePressure || 1.0, Number(state.adaptivePressure ?? state.run?.adaptivePressure ?? 1.0) || 1.0);
   const edictMirror = hasShuraEdict(state, 'edict_mirror_court');
   const edictDuel = hasShuraEdict(state, 'edict_blade_duel');
-  const projSpdMult = edictMirror ? 1.18 : 1.0;
+  const pressureProjBoost = (effShura >= 1 ? Math.min(0.32, 0.15 + (effShura - 1) * 0.08) : 0) + Math.min(0.20, Math.max(0, effPressure - 1) * 0.30);
+  const projSpdMult = (1 + Math.min(0.45, pressureProjBoost)) * (edictMirror ? 1.18 : 1.0);
 
   const slowMult = e.slowTimer > 0 ? 0.65 : 1.0;
   const enragedMult = (hasAffix(e, 'frenzied') && e.enraged) ? 1.35 : 1.0;
@@ -441,8 +492,52 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
   const frenziedBase = (hasAffix(e, 'frenzied') ? (e.enraged ? 1.35 : 1.18) : 1.0);
   const cadenceMult = frenziedBase * tetherSpdMult * beaconSpdMult * (edictDuel && hasAffix(e, 'duelist') ? 1.12 : 1.0);
 
-  if (e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'windup' && e.state !== 'phantom_ambush_windup') {
+  if (e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'windup' && e.state !== 'phantom_ambush_windup' && e.state !== 'counter_thrust_windup') {
     e.facing = dx >= -4 ? 1 : -1;
+  }
+
+  // Handle Soul Drain barrier channeling state
+  if (e.state === 'soul_drain') {
+    e.vx *= Math.pow(0.05, dt);
+    e.vy *= Math.pow(0.05, dt);
+    e.parryable = false;
+    e.parryWindowActive = false;
+    e.parryRingProgress = 0;
+    if ((e.soulDrainTimer || 0) <= 0) {
+      e.state = 'recover';
+      e.stateTimer = 0.45;
+      e.attackCd = e.baseAtkCd * 0.7;
+    }
+    return;
+  }
+
+  // Counter-thrust parryable red-ring windup (triggered by Blade Mirror affix)
+  if (e.state === 'counter_thrust_windup') {
+    e.stateTimer -= dt;
+    const dur = e._currentWindupDur || 0.42;
+    e.parryable = true;
+    e.parryRingProgress = clamp(1 - e.stateTimer / dur, 0.32, 1.02);
+    e.parryWindowActive = e.parryRingProgress >= COMBAT_PHYSICS.PARRY_WINDOW_MIN;
+    e.facing = Math.cos(e.aimAngle) >= 0 ? 1 : -1;
+    e.vx *= 0.15;
+    e.vy *= 0.15;
+    if (e.stateTimer <= 0) {
+      e.state = 'dash_strike';
+      e.stateTimer = 0.18;
+      e.dashElapsed = 0;
+      e.attackHasHit = false;
+      e.parryable = true;
+      e.parryWindowActive = true;
+      e.parryRingProgress = 1.0;
+      e.vx = Math.cos(e.aimAngle) * 760;
+      e.vy = Math.sin(e.aimAngle) * 760;
+      state.audio?.playWhoosh?.(2);
+      state.vfx?.spawnSlash?.({
+        x: e.x, y: e.y, angle: e.aimAngle, dir: 1, radius: 86, heavy: true,
+        fillStyle: 'rgba(240, 244, 255, 0.78)', edgeStroke: '#dc2626', dur: 0.14
+      });
+    }
+    return;
   }
 
   // Handle channeling state (thunderbound affix or Shura monk)
@@ -520,6 +615,39 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
       e.stateTimer = dur;
       e._currentWindupDur = dur;
       e.parryRingProgress = 0;
+    }
+    return;
+  }
+
+  // Counter-thrust dash strike (universal so ANY enemy type with blade_mirror executes it reliably)
+  if (e._isCounterThrust && e.state === 'dash_strike') {
+    e.stateTimer -= dt;
+    e.dashElapsed = (e.dashElapsed || 0) + dt;
+    const inGrace = e.dashElapsed <= (COMBAT_PHYSICS.PARRY_ACTIVE_GRACE_SEC ?? 0.14) && !e.attackHasHit;
+    e.parryable = inGrace;
+    e.parryWindowActive = inGrace;
+    if (inGrace) e.parryRingProgress = 1.0;
+    if (!e.attackHasHit && dist(e.x, e.y, player.x, player.y) <= e.radius + 54) {
+      if ((player.parryActiveTimer || 0) > 0 && Math.abs(angleDiff(player.aimAngle || 0, angleTo(player.x, player.y, e.x, e.y))) <= 1.45) {
+        e.attackHasHit = true;
+        e.vx = 0;
+        e.vy = 0;
+        triggerParrySuccess(state, e);
+        return;
+      }
+      e.attackHasHit = true;
+      e.parryable = false;
+      e.parryWindowActive = false;
+      damagePlayer(state, Math.round(e.damage * 1.15), e.x, e.y);
+    }
+    if (e.stateTimer <= 0) {
+      e._isCounterThrust = false;
+      e.parryable = false;
+      e.parryWindowActive = false;
+      e.parryRingProgress = 0;
+      e.state = 'recover';
+      e.stateTimer = 0.50;
+      e.attackCd = e.baseAtkCd * 0.7;
     }
     return;
   }
@@ -750,23 +878,26 @@ function updateSingleEnemyAI(e, player, state, dt, timeSec, tokenBudget = null) 
               kind: 'mirror_shard',
               color: '#2c7a62',
               damage: e.damage,
-              fromMirrorCaster: hasAffix(e, 'mirror')
+              fromMirrorCaster: true
             });
           }
         } else if (effShura >= 1 && e._talismanVolleyCount % 2 === 0) {
-          // Curved boomerang talismans
-          for (const side of [-1, 1]) {
+          // Staggered curved boomerang mirror talismans (extra volley under high pressure)
+          const offs = effPressure >= 1.25 ? [-0.62, -0.26, 0.26, 0.62] : [-0.45, 0.45];
+          for (const off of offs) {
+            const side = off < 0 ? -1 : 1;
             spawnEnemyProjectile(state, {
-              x: e.x + Math.cos(toPlayer + side * 0.45) * 20,
-              y: e.y + Math.sin(toPlayer + side * 0.45) * 20,
-              angle: toPlayer + side * 0.45,
+              x: e.x + Math.cos(toPlayer + off) * 20,
+              y: e.y + Math.sin(toPlayer + off) * 20,
+              angle: toPlayer + off,
               speed: 315 * projSpdMult,
-              kind: 'talisman',
-              color: '#dc4a4a',
+              kind: Math.abs(off) < 0.35 ? 'mirror_shard' : 'talisman',
+              color: Math.abs(off) < 0.35 ? '#2c7a62' : '#dc4a4a',
               damage: e.damage,
               curveRate: -side * 1.15,
               curveStopLife: 1.9,
-              life: 3.1
+              life: 3.1,
+              fromMirrorCaster: Math.abs(off) < 0.35
             });
           }
         } else {
@@ -1183,9 +1314,11 @@ export function updateEnemies(state, dt, timeSec = 0) {
     }
   }
   const roomShuraDepth = getShuraDepth(state);
+  const roomPressure = Math.max(1.0, Number(state.adaptivePressure ?? state.run?.adaptivePressure ?? 1.0) || 1.0);
   let maxMeleeTokens = 2;
-  if (roomShuraDepth >= 4) maxMeleeTokens = 5;
-  else if (roomShuraDepth >= 2) maxMeleeTokens = 4;
+  if (roomShuraDepth >= 4 || roomPressure >= 1.55) maxMeleeTokens = 6;
+  else if (roomShuraDepth >= 3 || roomPressure >= 1.35) maxMeleeTokens = 5;
+  else if (roomShuraDepth >= 2 || roomPressure >= 1.20) maxMeleeTokens = 4;
   else if (roomShuraDepth >= 1) maxMeleeTokens = 3;
   if (hasShuraEdict(state, 'edict_relentless_tide')) maxMeleeTokens += 1;
   const tokenBudget = { active: activeMeleeCount, max: maxMeleeTokens };
@@ -1243,6 +1376,16 @@ export function updateEnemies(state, dt, timeSec = 0) {
       e.splitOffset = Math.max(0, e.splitOffset - (COMBAT_PHYSICS.SPLIT_OFFSET_HEAVY / COMBAT_PHYSICS.SPLIT_DECAY_DUR) * safeDt);
     }
     if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - safeDt);
+    if ((e.shockedTimer || 0) > 0) {
+      e.shockedTimer = Math.max(0, e.shockedTimer - safeDt);
+      if (e.shockedTimer <= 0) e.shockedBonus = 0;
+    }
+    if ((e.armorShatteredTimer || 0) > 0) e.armorShatteredTimer = Math.max(0, e.armorShatteredTimer - safeDt);
+    if ((e.counterStanceTimer || 0) > 0) e.counterStanceTimer = Math.max(0, e.counterStanceTimer - safeDt);
+    if ((e.counterStanceCd || 0) > 0) e.counterStanceCd = Math.max(0, e.counterStanceCd - safeDt);
+    if (e.state !== 'dash_strike' && e.state !== 'counter_thrust_windup' && e._isCounterThrust) {
+      e._isCounterThrust = false;
+    }
     if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - safeDt);
     if (e.wallSlamCd > 0) e.wallSlamCd = Math.max(0, e.wallSlamCd - safeDt);
     if (e.phantomCd > 0) e.phantomCd = Math.max(0, e.phantomCd - safeDt);
@@ -1314,13 +1457,65 @@ export function updateEnemies(state, dt, timeSec = 0) {
       }
     } else if (hasAffix(e, 'thunderbound') && player && !player.dead && (e.postureBrokenTimer || 0) <= 0 && (e.stunnedTimer || 0) <= 0) {
       e.channelCd = (e.channelCd ?? 3.0) - safeDt;
-      if (e.channelCd <= 0 && e.state !== 'windup' && e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'phantom_ambush_windup') {
+      if (e.channelCd <= 0 && e.state !== 'windup' && e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'phantom_ambush_windup' && e.state !== 'counter_thrust_windup' && e.state !== 'soul_drain') {
         e.channelMaxTimer = 1.35;
         e.channelTimer = 1.35;
         e.state = 'channeling';
         e.vx = 0;
         e.vy = 0;
         state.vfx?.spawnFloatingText?.(e.x, e.y - (e.radius || 22) - 34, '吟唱雷法!', '#3b6ea8', 1.12);
+        state.audio?.playThunderDrumWarning?.();
+      }
+    }
+
+    // Soul Drain barrier passive (new high-interaction endless affix)
+    if ((e.soulDrainTimer || 0) > 0) {
+      if ((e.postureBrokenTimer || 0) > 0 || (e.stunnedTimer || 0) > 0) {
+        e.soulDrainTimer = 0;
+        e.soulDrainCd = rand(5.5, 7.5);
+      } else {
+        e.soulDrainTimer = Math.max(0, e.soulDrainTimer - safeDt);
+        e.soulDrainTick = (e.soulDrainTick ?? 0.5) - safeDt;
+        const drainR = e.soulDrainRadius || 185;
+        if (e.soulDrainTick <= 0) {
+          e.soulDrainTick = 0.5;
+          // Restore 6% posture per 0.5s (12%/s) to allies within barrier
+          for (let aIdx = 0; aIdx < state.enemies.length; aIdx++) {
+            const ally = state.enemies[aIdx];
+            if (!ally || ally.dead || ally.isDummy) continue;
+            if (dist(e.x, e.y, ally.x, ally.y) <= drainR + (ally.radius || 22)) {
+              if ((ally.postureBrokenTimer || 0) <= 0 && ally.posture > 0) {
+                ally.posture = Math.max(0, ally.posture - (ally.maxPosture || 60) * 0.06);
+              }
+            }
+          }
+          // Drain 2 shield/HP per 0.5s (4/s) from player if inside barrier
+          if (player && !player.dead && dist(e.x, e.y, player.x, player.y) <= drainR + (player.radius || 18)) {
+            if ((player.shield || 0) > 0) {
+              player.shield = Math.max(0, player.shield - 2);
+              state.vfx?.spawnFloatingText?.(player.x, player.y - 38, '噬盾 -2', '#7c3aed', 0.85);
+            } else if ((player.invulnTimer || 0) <= 0) {
+              player.hp = Math.max(1, player.hp - 2);
+              state.vfx?.spawnFloatingText?.(player.x, player.y - 38, '噬魂 -2', '#7c3aed', 0.85);
+            }
+          }
+        }
+        if (e.soulDrainTimer <= 0) {
+          e.soulDrainCd = rand(5.5, 7.5);
+        }
+      }
+    } else if (hasAffix(e, 'soul_drain') && player && !player.dead && (e.postureBrokenTimer || 0) <= 0 && (e.stunnedTimer || 0) <= 0) {
+      e.soulDrainCd = (e.soulDrainCd ?? rand(5.5, 7.5)) - safeDt;
+      if (e.soulDrainCd <= 0 && e.state !== 'windup' && e.state !== 'dash_strike' && e.state !== 'charge' && e.state !== 'phantom_ambush_windup' && e.state !== 'counter_thrust_windup' && e.state !== 'channeling') {
+        e.soulDrainMaxTimer = 2.6;
+        e.soulDrainTimer = 2.6;
+        e.soulDrainRadius = 185;
+        e.soulDrainTick = 0.5;
+        e.state = 'soul_drain';
+        e.vx = 0;
+        e.vy = 0;
+        state.vfx?.spawnShockwave?.(e.x, e.y, 185, '#8b5cf6', 3.8);
+        state.vfx?.spawnFloatingText?.(e.x, e.y - (e.radius || 22) - 34, '噬魂结界!', '#7c3aed', 1.18);
         state.audio?.playThunderDrumWarning?.();
       }
     }
@@ -1556,7 +1751,7 @@ export function updateProjectiles(state, dt, timeSec = 0) {
       p.angle = nextA;
     }
 
-    // Homing steering for reflected talismans, homing petals, and ink talismans
+    // Homing steering for reflected talismans, homing petals, ink talismans, and gale sword waves
     if (p.homing && p.fromPlayer && targets.length > 0) {
       let nearest = null;
       let bestD = 540;
@@ -1573,7 +1768,7 @@ export function updateProjectiles(state, dt, timeSec = 0) {
         const desired = angleTo(p.x, p.y, nearest.x, nearest.y);
         const curA = Math.atan2(p.vy || 0, p.vx || 1);
         const spd = Math.max(260, Math.hypot(p.vx || 0, p.vy || 0));
-        const turnRate = p.reflected ? 8.8 : 6.4;
+        const turnRate = p.reflected ? 8.8 : (p.turnRate || 6.4);
         const nextA = curA + clamp(angleDiff(curA, desired), -turnRate * safeDt, turnRate * safeDt);
         p.vx = Math.cos(nextA) * spd;
         p.vy = Math.sin(nextA) * spd;
@@ -1637,7 +1832,11 @@ export function updateProjectiles(state, dt, timeSec = 0) {
           angle: p.angle || 0,
           knockback: p.reflected ? 170 : 65,
           hitstop: p.reflected ? 0.032 : 0,
-          postureFlat: p.reflected ? (p.kind === 'crimson_orb' || p.kind === 'bomb' ? 48 : 22) : 0
+          postureFlat: p.reflected
+            ? (p.kind === 'crimson_orb' || p.kind === 'bomb'
+              ? 48
+              : (p.fromBossMirror ? 36 : 22))
+            : 0
         });
 
         if (p.slowEnemy && !enemy.dead) enemy.slowTimer = Math.max(enemy.slowTimer || 0, p.slowDur || 1.8);

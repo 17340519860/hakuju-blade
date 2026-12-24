@@ -10,9 +10,12 @@ import { getMetaBonuses, saveData } from '../core/storage.js';
 import { getWeaponById } from '../data/weapons.js';
 import {
   PERKS,
+  PERK_BASE_MAX_LEVEL,
   RELICS,
+  INFINITE_FORGE_UPS,
   getPerkById,
   getRelicById,
+  getForgeUpgradeById,
   rollPerkChoices,
   getSchoolCounts
 } from '../data/perks.js';
@@ -26,7 +29,9 @@ import {
   generateActMap,
   getEncounterConfig,
   getShuraEdictById,
-  rollShuraEdictChoices
+  rollShuraEdictChoices,
+  computePlayerPowerScore,
+  computeAdaptivePressure
 } from '../data/stages.js';
 import { createPlayer } from '../gameplay/player.js';
 import { initRoomCombatBuffs } from '../gameplay/combat.js';
@@ -38,21 +43,71 @@ function getActThemeId(actIndex) {
   return act.id || 'act1_sakura';
 }
 
-function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat', col = 0) {
+const HUNTER_AFFIX_POOL = [
+  'blade_mirror',
+  'soul_drain',
+  'tether',
+  'vanguard',
+  'duelist',
+  'phantom',
+  'frenzied',
+  'thunderbound',
+  'mirror',
+  'volatile'
+];
+
+function createEmptyForgeStacks() {
+  return {
+    forge_edge: 0,
+    forge_posture: 0,
+    forge_vital: 0,
+    forge_iai: 0
+  };
+}
+
+function getActScale(actIndex, shuraDepth = 0, nodeType = 'combat', col = 0, adaptivePressure = 1.0) {
   const safeCol = nodeType === 'boss' ? 6 : clamp(col ?? 0, 0, 6);
+  const safeAct = ((Math.floor(Number(actIndex) || 0) % ACTS.length) + ACTS.length) % ACTS.length;
+  const depth = Math.max(0, Math.floor(Number(shuraDepth) || 0));
   let scale;
-  if (actIndex <= 0) {
-    scale = 1.00 + safeCol * 0.04;
-  } else if (actIndex === 1) {
-    scale = 1.48 + safeCol * 0.05;
+  if (depth === 0) {
+    if (safeAct === 0) {
+      scale = 1.00 + safeCol * 0.055;
+    } else if (safeAct === 1) {
+      scale = 1.62 + safeCol * 0.075;
+    } else {
+      scale = 2.45 + safeCol * 0.095;
+    }
   } else {
-    scale = 2.12 + safeCol * 0.06;
+    // 严格单调递增：幕次权重采用温和递增，确保跨轮回回到第 1 幕时绝不倒退
+    scale = 3.35 * Math.pow(1.52, depth - 1) * (1 + safeAct * 0.06 + safeCol * 0.065);
   }
-  scale += (shuraDepth || 0) * 0.45;
+  const safePressure = Math.max(1.0, Number(adaptivePressure) || 1.0);
+  scale *= Math.pow(safePressure, 0.78);
   if (nodeType === 'elite') {
-    scale *= 1.10;
+    scale *= 1.14;
+  } else if (nodeType === 'boss') {
+    scale *= 1.12;
   }
   return Number(scale.toFixed(3));
+}
+
+function buildShuraHunterEntry(shuraDepth = 1, adaptivePressure = 1.0) {
+  const first = pick(HUNTER_AFFIX_POOL);
+  const second = pick(HUNTER_AFFIX_POOL.filter((a) => a !== first)) || 'duelist';
+  const needThird = shuraDepth >= 2 || adaptivePressure >= 1.35;
+  const third = needThird
+    ? (pick(HUNTER_AFFIX_POOL.filter((a) => a !== first && a !== second)) || 'frenzied')
+    : null;
+  const entry = {
+    type: pick(['samurai', 'ninja', 'lancer', 'monk']),
+    count: 1,
+    eliteAffix: first,
+    secondaryAffix: second,
+    isShuraHunter: true
+  };
+  if (third) entry.tertiaryAffix = third;
+  return entry;
 }
 
 function createPropEntity(raw, idx) {
@@ -133,6 +188,9 @@ export function createRunState(weaponId, save, mode = 'adventure', opts = {}) {
   player.aimAngle = 0;
   player.damageMult = metaBonuses.dmgMult;
   player.postureDmgMult = metaBonuses.postureDmgMult;
+  player.critMultBonus = metaBonuses.critDmgBonus || 0;
+  player.execHealBonus = metaBonuses.execHealBonus || 0;
+  player.attackSpeedMult = 1.0;
   player.iaiCooldownMult = Number((1 / Math.max(0.5, metaBonuses.iaiRechargeMult)).toFixed(4));
 
   const actMap = safeMode === 'dojo' ? [] : generateActMap(0, shuraDepth);
@@ -172,6 +230,12 @@ export function createRunState(weaponId, save, mode = 'adventure', opts = {}) {
     _jadeCommitted: 0,
     perks: {},
     relics: [],
+    forgeStacks: createEmptyForgeStacks(),
+    eternalEdgeStacks: 0,
+    adaptivePressure: 1.0,
+    playerPowerScore: 1.0,
+    effectiveDamageMult: metaBonuses.dmgMult,
+    effectivePostureDmgMult: metaBonuses.postureDmgMult,
     damageMult: metaBonuses.dmgMult,
     postureDmgMult: metaBonuses.postureDmgMult,
     iaiCooldownMult: player.iaiCooldownMult,
@@ -228,7 +292,16 @@ export class RunManager {
     if (this.game && this.game.save) return this.game.save;
     return {
       jadeSouls: 0,
-      upgrades: { vitality: 0, edge: 0, iai_flow: 0, silver_pouch: 0, parry_grace: 0, paper_doll: 0 },
+      upgrades: {
+        vitality: 0,
+        edge: 0,
+        iai_flow: 0,
+        silver_pouch: 0,
+        parry_grace: 0,
+        paper_doll: 0,
+        shura_insight: 0,
+        blade_luminescence: 0
+      },
       unlockedWeapons: ['yukibashiri', 'hotarumaru', 'murasame'],
       discoveredPerks: [],
       discoveredRelics: [],
@@ -291,36 +364,115 @@ export class RunManager {
     this.run.shield = Math.max(0, Math.round(p.shield || 0));
   }
 
+  _ensureForgeStacks() {
+    if (!this.run) return createEmptyForgeStacks();
+    if (!this.run.forgeStacks || typeof this.run.forgeStacks !== 'object') {
+      this.run.forgeStacks = createEmptyForgeStacks();
+    }
+    for (const def of INFINITE_FORGE_UPS) {
+      if (typeof this.run.forgeStacks[def.id] !== 'number') {
+        this.run.forgeStacks[def.id] = 0;
+      }
+    }
+    return this.run.forgeStacks;
+  }
+
+  _applyForgeUpgrade(forgeId, count = 1) {
+    const run = this.run;
+    const def = getForgeUpgradeById(forgeId);
+    if (!run || !def) return null;
+    const stacks = this._ensureForgeStacks();
+    const step = Math.max(1, Math.floor(Number(count) || 1));
+    stacks[def.id] = Math.max(0, (stacks[def.id] || 0) + step);
+
+    if (def.id === 'forge_vital') {
+      const hpAdd = 25 * step;
+      run.maxHp = Math.max(40, Math.round((run.maxHp || 100) + hpAdd));
+      const healAmt = Math.round(run.maxHp * 0.30);
+      run.hp = clamp(Math.round((run.hp || 1) + healAmt), 1, run.maxHp);
+      run.shield = Math.max(0, Math.round((run.shield || 0) + 20 * step));
+      if (run.player) {
+        run.player.maxHp = run.maxHp;
+        run.player.hp = run.hp;
+        run.player.shield = run.shield;
+      }
+    }
+
+    this._syncPlayerFromRun();
+    return { forge: def, stacks: stacks[def.id] };
+  }
+
   _syncPlayerFromRun() {
     if (!this.run || !this.run.player) return;
     const p = this.run.player;
     const w = this.run.weapon;
+    const stacks = this._ensureForgeStacks();
+    const baseMeta = this.run.baseMetaBonuses || {};
+
+    const forgeEdge = Math.max(0, Number(stacks.forge_edge) || 0);
+    const forgePosture = Math.max(0, Number(stacks.forge_posture) || 0);
+    const forgeIai = Math.max(0, Number(stacks.forge_iai) || 0);
+    const eternalStacks = Math.max(0, Number(this.run.eternalEdgeStacks) || 0);
+
+    const effectiveDmgMult = Number(
+      ((this.run.damageMult || 1) * (1 + forgeEdge * 0.12) * (1 + eternalStacks * 0.05)).toFixed(4)
+    );
+    const effectivePostureMult = Number(
+      ((this.run.postureDmgMult || 1) * (1 + forgePosture * 0.18) * (1 + eternalStacks * 0.05)).toFixed(4)
+    );
+    const critDmgBonus = Number(((baseMeta.critDmgBonus || 0) + forgePosture * 0.12).toFixed(4));
+    const attackSpeedMult = Number((1 + forgeIai * 0.06).toFixed(4));
+    const forgeIaiCdMult = Math.max(0.28, Math.pow(0.94, forgeIai));
+    const effectiveIaiCdMult = Math.max(0.28, Number(((this.run.iaiCooldownMult || 1) * forgeIaiCdMult).toFixed(4)));
+    const execHealBonus = Math.max(0, Number(baseMeta.execHealBonus) || 0);
+    const jadeBonusMult = Math.max(1.0, Number(baseMeta.jadeBonusMult) || 1.0);
+
     p.maxHp = Math.max(40, Math.round(this.run.maxHp));
     p.hp = clamp(Math.round(this.run.hp), 1, p.maxHp);
     p.shield = Math.max(0, Math.round(this.run.shield || 0));
-    p.damageMult = this.run.damageMult;
-    p.postureDmgMult = this.run.postureDmgMult;
-    p.iaiCooldownMult = this.run.iaiCooldownMult;
+    p.damageMult = effectiveDmgMult;
+    p.postureDmgMult = effectivePostureMult;
+    p.critMultBonus = critDmgBonus;
+    p.attackSpeedMult = attackSpeedMult;
+    p.execHealBonus = execHealBonus;
+    p.iaiCooldownMult = effectiveIaiCdMult;
 
     // Recompute effective Iai cooldown considering relics & school resonance
-    let cdMult = this.run.iaiCooldownMult || 1;
+    let cdMult = effectiveIaiCdMult;
     if (this.run.relics.includes('white_feather')) cdMult *= 0.82;
     const counts = getSchoolCounts(this.run);
     if ((counts.iai || 0) >= 2) cdMult *= 0.82;
-    p.iaiCooldown = Math.max(1.2, (w?.stats?.iaiCooldown || 4.8) * cdMult);
+    p.iaiCooldown = Math.max(0.75, (w?.stats?.iaiCooldown || 4.8) * cdMult);
     p.iaiMaxCooldown = p.iaiCooldown;
 
-    // Keep metaBonuses aligned with shrine/teahouse mutations so combat.js sees them directly
-    const baseMeta = this.run.baseMetaBonuses || {};
+    this.run.effectiveDamageMult = effectiveDmgMult;
+    this.run.effectivePostureDmgMult = effectivePostureMult;
+
+    // Keep metaBonuses aligned with shrine/teahouse/forge mutations so combat.js sees them directly
     const syncedMeta = {
       ...baseMeta,
-      dmgMult: Number((this.run.damageMult || 1).toFixed(4)),
-      postureDmgMult: Number((this.run.postureDmgMult || 1).toFixed(4)),
-      iaiRechargeMult: Number((1 / Math.max(0.4, this.run.iaiCooldownMult || 1)).toFixed(4))
+      dmgMult: effectiveDmgMult,
+      postureDmgMult: effectivePostureMult,
+      critDmgBonus,
+      attackSpeedMult,
+      execHealBonus,
+      jadeBonusMult,
+      iaiRechargeMult: Number((1 / Math.max(0.28, effectiveIaiCdMult)).toFixed(4))
     };
     this.run.metaBonuses = syncedMeta;
+
+    // Recompute live player power score & adaptive enemy pressure
+    this.run.playerPowerScore = computePlayerPowerScore(this.run);
+    this.run.adaptivePressure = computeAdaptivePressure(this.run, this.run.shuraDepth || 0);
+
     if (this.game && this.game.state) {
       this.game.state.metaBonuses = syncedMeta;
+      this.game.state.adaptivePressure = this.run.adaptivePressure;
+      this.game.state.playerPowerScore = this.run.playerPowerScore;
+      this.game.state.forgeStacks = { ...stacks };
+      this.game.state.eternalEdgeStacks = eternalStacks;
+      this.game.state.effectiveDamageMult = effectiveDmgMult;
+      this.game.state.effectivePostureDmgMult = effectivePostureMult;
     }
 
     this.run.stats.jadeEarned = Math.round(this.run.jadeEarned);
@@ -332,6 +484,8 @@ export class RunManager {
     this.run.stats.roomsCleared = this.run.roomsCleared;
     this.run.stats.shuraDepth = this.run.shuraDepth || 0;
     this.run.stats.shuraRoomsCleared = this.run.shuraRoomsCleared || 0;
+    this.run.stats.playerPowerScore = this.run.playerPowerScore;
+    this.run.stats.adaptivePressure = this.run.adaptivePressure;
     this.run.stats.durationSec = Math.floor(this.run.elapsedSec);
   }
 
@@ -340,19 +494,20 @@ export class RunManager {
     const perk = getPerkById(perkId);
     if (!perk) return null;
     const cur = this.run.perks[perkId] || 0;
-    if (cur >= (perk.maxLevel || 3)) return null;
+    const hardCap = perk.maxLevel || 99;
+    if (cur >= hardCap) return null;
     const next = cur + 1;
     this.run.perks[perkId] = next;
     this._markPerkDiscovered(perkId);
 
-    // Immediate passive effects on acquire
+    // Immediate passive effects on acquire / ascend
     if (perkId === 'unyielding_stance' && next >= 2 && this.run.player) {
-      const bonus = next >= 3 ? 35 : 20;
+      const bonus = next >= 3 ? (35 + Math.max(0, next - 3) * 18) : 20;
       this.run.player.shield = Math.max(this.run.player.shield || 0, bonus);
       this.run.shield = this.run.player.shield;
     }
     this._syncPlayerFromRun();
-    return { perk, level: next };
+    return { perk, level: next, isAscend: next > PERK_BASE_MAX_LEVEL };
   }
 
   _grantRelic(relicId) {
@@ -396,6 +551,12 @@ export class RunManager {
     state.activeEdicts = Array.isArray(run.activeEdicts) ? run.activeEdicts.slice() : [];
     state.shuraEdictChoices = Array.isArray(run.shuraEdictChoices) ? run.shuraEdictChoices.slice() : [];
     state.encounterMeta = run.encounterMeta ? { ...run.encounterMeta } : null;
+    state.adaptivePressure = run.adaptivePressure || 1.0;
+    state.playerPowerScore = run.playerPowerScore || 1.0;
+    state.forgeStacks = { ...this._ensureForgeStacks() };
+    state.eternalEdgeStacks = run.eternalEdgeStacks || 0;
+    state.effectiveDamageMult = run.effectiveDamageMult || run.damageMult || 1.0;
+    state.effectivePostureDmgMult = run.effectivePostureDmgMult || run.postureDmgMult || 1.0;
     state.shuraBeacons = [];
     state.reinforceGraceSec = 0;
     state.reinforceTimer = 0;
@@ -497,7 +658,13 @@ export class RunManager {
     const run = this.run;
     if (!state || !run || !Array.isArray(waveDefs)) return;
 
-    const actScale = getActScale(run.actIndex, run.shuraDepth, run.currentNodeType, run.currentNodeCol ?? 0);
+    const actScale = getActScale(
+      run.actIndex,
+      run.shuraDepth,
+      run.currentNodeType,
+      run.currentNodeCol ?? 0,
+      run.adaptivePressure || 1.0
+    );
     const positions = state.enemies.map((e) => ({ x: e.x, y: e.y }));
     const spawnedNow = [];
 
@@ -517,9 +684,11 @@ export class RunManager {
           actScale,
           eliteAffix: group.eliteAffix || null,
           secondaryAffix: group.secondaryAffix || null,
+          tertiaryAffix: group.tertiaryAffix || null,
+          isShuraHunter: Boolean(group.isShuraHunter),
           timer: 0.45 + (spawnedNow.length % 4) * 0.04,
           maxTimer: 0.45,
-          radius: group.type === 'samurai' || group.type === 'monk' ? 30 : 24
+          radius: group.isShuraHunter ? 34 : (group.type === 'samurai' || group.type === 'monk' ? 30 : 24)
         };
         state.pendingSpawns.push(entry);
         spawnedNow.push(entry);
@@ -529,6 +698,7 @@ export class RunManager {
 
   updatePendingSpawns(dt) {
     const state = this.game?.state;
+    const run = this.run;
     if (!state || !Array.isArray(state.pendingSpawns) || state.pendingSpawns.length === 0) return;
 
     for (let i = state.pendingSpawns.length - 1; i >= 0; i--) {
@@ -539,12 +709,37 @@ export class RunManager {
         const enemy = spawnEnemy(sp.type, sp.x, sp.y, sp.actScale, sp.eliteAffix, {
           shuraDepth: state.shuraDepth || 0,
           secondaryAffix: sp.secondaryAffix || null,
-          activeEdicts: state.activeEdicts || []
+          tertiaryAffix: sp.tertiaryAffix || null,
+          isShuraHunter: Boolean(sp.isShuraHunter),
+          activeEdicts: state.activeEdicts || [],
+          adaptivePressure: run?.adaptivePressure || state.adaptivePressure || 1.0,
+          playerPowerScore: run?.playerPowerScore || state.playerPowerScore || 1.0
         });
         if (enemy) {
+          if (sp.tertiaryAffix && !enemy.tertiaryAffix) {
+            enemy.tertiaryAffix = sp.tertiaryAffix;
+            if (Array.isArray(enemy.affixes) && !enemy.affixes.includes(sp.tertiaryAffix)) {
+              enemy.affixes.push(sp.tertiaryAffix);
+            }
+          }
+          if (sp.isShuraHunter && !enemy.isShuraHunter) {
+            enemy.isShuraHunter = true;
+            enemy.name = enemy.name ? `修罗猎手 · ${enemy.name}` : '修罗猎手';
+          }
           state.enemies.push(enemy);
-          this.game?.vfx?.spawnShockwave?.(sp.x, sp.y, sp.radius * 2.1, sp.eliteAffix ? '#dc4a4a' : '#e59ab4', 2.8);
-          this.game?.vfx?.applyWindImpulse?.(sp.x, sp.y, 0, 95, 130);
+          this.game?.vfx?.spawnShockwave?.(
+            sp.x,
+            sp.y,
+            sp.radius * (sp.isShuraHunter ? 3.0 : 2.1),
+            sp.isShuraHunter ? '#7c3aed' : (sp.eliteAffix ? '#dc4a4a' : '#e59ab4'),
+            sp.isShuraHunter ? 4.0 : 2.8
+          );
+          this.game?.vfx?.applyWindImpulse?.(sp.x, sp.y, 0, sp.isShuraHunter ? 150 : 95, 130);
+          if (sp.isShuraHunter) {
+            this.game?.audio?.playThunderDrumWarning?.();
+            this.game?.ui?.showToast?.('修罗猎手突袭降临！斩杀必掉神锻淬玉', 'vermilion');
+            this.game?.vfx?.spawnFloatingText?.(sp.x, sp.y - 38, '修罗猎手!', '#7c3aed', 1.38);
+          }
         }
       }
     }
@@ -897,14 +1092,25 @@ export class RunManager {
     run.pendingPerkChoices = [];
 
     const themeId = getActThemeId(run.actIndex);
-    const enc = getEncounterConfig(run.actIndex, node.col ?? 0, node.type, run.shuraDepth, run.activeEdicts || []);
+    this._syncPlayerFromRun();
+    const enc = getEncounterConfig(
+      run.actIndex,
+      node.col ?? 0,
+      node.type,
+      run.shuraDepth,
+      run.activeEdicts || [],
+      run.adaptivePressure || 1.0
+    );
     run.encounterMeta = {
       shuraDepth: enc.shuraDepth || 0,
       beaconInterval: enc.beaconInterval || 0,
       reinforceGraceSec: enc.reinforceGraceSec || 0,
       shuraSilverMult: enc.shuraSilverMult || 1,
       shuraJadeBonus: enc.shuraJadeBonus || 0,
-      activeEdicts: Array.isArray(enc.activeEdicts) ? enc.activeEdicts.slice() : []
+      activeEdicts: Array.isArray(enc.activeEdicts) ? enc.activeEdicts.slice() : [],
+      adaptivePressure: run.adaptivePressure || 1.0,
+      playerPowerScore: run.playerPowerScore || 1.0,
+      hasShuraHunter: Boolean(enc.hasShuraHunter)
     };
     run.roomRewardSilver = enc.rewardSilver || 0;
     run.roomRewardJade = enc.rewardJade || 0;
@@ -951,10 +1157,16 @@ export class RunManager {
       if (state) {
         state.props = (enc.props || []).map((p, i) => createPropEntity(p, i));
         const act = ACTS[((run.actIndex % ACTS.length) + ACTS.length) % ACTS.length] || ACTS[0];
-        const boss = spawnBoss(act.bossId, getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6), {
-          shuraDepth: run.shuraDepth || 0,
-          activeEdicts: run.activeEdicts || []
-        });
+        const boss = spawnBoss(
+          act.bossId,
+          getActScale(run.actIndex, run.shuraDepth, 'boss', node.col ?? 6, run.adaptivePressure || 1.0),
+          {
+            shuraDepth: run.shuraDepth || 0,
+            activeEdicts: run.activeEdicts || [],
+            adaptivePressure: run.adaptivePressure || 1.0,
+            playerPowerScore: run.playerPowerScore || 1.0
+          }
+        );
         if (boss) {
           boss.x = ARENA.W * 0.5;
           boss.y = ARENA.H * 0.3;
@@ -976,7 +1188,12 @@ export class RunManager {
     }
 
     // Combat or Elite
-    run.currentWaves = enc.waves || [];
+    const waves = Array.isArray(enc.waves) ? enc.waves.map((w) => (Array.isArray(w) ? w.map((e) => ({ ...e })) : [])) : [];
+    if (enc.hasShuraHunter && waves.length > 0) {
+      const targetWaveIdx = waves.length >= 2 ? 1 : 0;
+      waves[targetWaveIdx].push(buildShuraHunterEntry(run.shuraDepth || 1, run.adaptivePressure || 1.0));
+    }
+    run.currentWaves = waves;
     run.waveIndex = 0;
     run.totalWaves = Math.max(1, run.currentWaves.length);
     this._bindStateForRoom(themeId, true);
@@ -1035,15 +1252,25 @@ export class RunManager {
 
     this._markCurrentNodeCleared();
 
-    // Reward calculation with Bamboo Flute relic bonus
+    // Reward calculation with Bamboo Flute relic & Shura Insight meta bonus
     const fluteMultSilver = run.relics.includes('bamboo_flute') ? 1.25 : 1.0;
     const fluteMultJade = run.relics.includes('bamboo_flute') ? 1.20 : 1.0;
+    const jadeMetaMult = run.metaBonuses?.jadeBonusMult || 1.0;
     const silverGain = Math.round((run.roomRewardSilver || 0) * fluteMultSilver);
-    const jadeGain = Math.round((run.roomRewardJade || 0) * fluteMultJade);
+    const jadeGain = Math.round((run.roomRewardJade || 0) * fluteMultJade * jadeMetaMult);
 
     run.silver += silverGain;
     run.silverEarned += silverGain;
     run.jadeEarned += jadeGain;
+
+    // Eternal Whetstone relic: permanent +5% damage & +5% posture dmg per cleared room (uncapped)
+    if (run.relics.includes('eternal_whetstone')) {
+      run.eternalEdgeStacks = (run.eternalEdgeStacks || 0) + 1;
+      this.game?.ui?.showToast?.(
+        `无尽砥石锋意 +1（累计 +${run.eternalEdgeStacks * 5}% 伤/破势）`,
+        'gold'
+      );
+    }
 
     // Jade Gourd relic: heal 14% max HP per cleared room
     if (run.relics.includes('jade_gourd') && run.player) {
@@ -1120,7 +1347,10 @@ export class RunManager {
     if (!res) return false;
 
     run.pendingPerkChoices = [];
-    this.game?.ui?.showToast?.(`习得「${res.perk.name}」Lv.${res.level}`, 'indigo');
+    const pickMsg = res.isAscend
+      ? `破界精进「${res.perk.name}」Lv.${res.level} (破界+${res.level - PERK_BASE_MAX_LEVEL})`
+      : `习得「${res.perk.name}」Lv.${res.level}`;
+    this.game?.ui?.showToast?.(pickMsg, res.isAscend ? 'vermilion' : 'indigo');
 
     if (run.mode === 'dojo' || run.perkDraftSource === 'dojo') {
       this.game?.setPhase?.('playing');
@@ -1182,14 +1412,19 @@ export class RunManager {
         upgraded = this._grantPerk(upgradePerkId);
       }
       if (!upgraded) {
-        const upgradeableId = Object.keys(run.perks).find((id) => {
+        const upgradeableIds = Object.keys(run.perks).filter((id) => {
           const p = getPerkById(id);
-          return p && (run.perks[id] || 0) < (p.maxLevel || 3);
+          return p && (run.perks[id] || 0) > 0 && (run.perks[id] || 0) < (p.maxLevel || 99);
         });
-        if (upgradeableId) upgraded = this._grantPerk(upgradeableId);
+        const belowBase = upgradeableIds.find((id) => (run.perks[id] || 0) < PERK_BASE_MAX_LEVEL);
+        const chosenId = belowBase || upgradeableIds[0];
+        if (chosenId) upgraded = this._grantPerk(chosenId);
       }
       if (upgraded) {
-        this.game?.ui?.showToast?.(`淬炼「${upgraded.perk.name}」至 Lv.${upgraded.level}`, 'gold');
+        const msg = upgraded.isAscend
+          ? `破界淬炼「${upgraded.perk.name}」至 Lv.${upgraded.level} (破界+${upgraded.level - PERK_BASE_MAX_LEVEL})`
+          : `淬炼「${upgraded.perk.name}」至 Lv.${upgraded.level}`;
+        this.game?.ui?.showToast?.(msg, upgraded.isAscend ? 'vermilion' : 'gold');
       } else {
         run.damageMult = Number((run.damageMult + 0.12).toFixed(3));
         this.game?.ui?.showToast?.('砥石开锋，基础伤害 +12%', 'gold');
@@ -1236,7 +1471,27 @@ export class RunManager {
       const pid = entry.perk?.id || entry.id;
       const res = this._grantPerk(pid);
       this._syncPlayerFromRun();
-      if (res) this.game?.ui?.showToast?.(`购入「${res.perk.name}」Lv.${res.level}`, 'indigo');
+      if (res) {
+        const msg = res.isAscend
+          ? `破界精进「${res.perk.name}」Lv.${res.level} (破界+${res.level - PERK_BASE_MAX_LEVEL})`
+          : `购入「${res.perk.name}」Lv.${res.level}`;
+        this.game?.ui?.showToast?.(msg, res.isAscend ? 'vermilion' : 'indigo');
+      }
+      return { ok: true, item: entry };
+    }
+
+    if (category === 'forge' || category === 'forgeItem' || category === 'forgeItems') {
+      const entry = inv.forgeItems?.[index];
+      if (!entry || entry.sold) return { ok: false, reason: '商品已售罄' };
+      const cost = entry.cost ?? 65;
+      if (run.silver < cost) return { ok: false, reason: '纹银不足' };
+      run.silver -= cost;
+      entry.sold = true;
+      const fid = entry.forge?.id || entry.id;
+      const res = this._applyForgeUpgrade(fid, 1);
+      if (res) {
+        this.game?.ui?.showToast?.(`神锻淬成「${res.forge.name}」（当前 ${res.stacks} 层）`, 'gold');
+      }
       return { ok: true, item: entry };
     }
 
@@ -1423,10 +1678,11 @@ export class RunManager {
     run.shuraEdictChoices = choices;
     const themeId = getActThemeId(run.actIndex);
     this._bindStateForRoom(themeId, false);
+    this._syncPlayerFromRun();
     this.game?.audio?.setBgmMode?.('menu');
-    this.game?.ui?.showToast?.(`已踏入无尽修罗 S${run.shuraDepth}`, 'vermilion');
 
     if (choices.length > 0) {
+      this.game?.ui?.showToast?.(`已踏入无尽修罗 S${run.shuraDepth}`, 'vermilion');
       this.game?.setPhase?.('modal');
       this.game?.ui?.showScreen?.('shura_edict', {
         run,
@@ -1436,6 +1692,7 @@ export class RunManager {
       return;
     }
 
+    this.game?.ui?.showToast?.(`已踏入无尽修罗 S${run.shuraDepth} · 万律皆备，业压升腾`, 'vermilion');
     this.game?.setPhase?.('map');
     this.game?.ui?.showScreen?.('map', {
       run,
@@ -1458,13 +1715,36 @@ export class RunManager {
     if (run.mode !== 'dojo') {
       const fluteSilver = run.relics.includes('bamboo_flute') ? 1.25 : 1;
       const fluteJade = run.relics.includes('bamboo_flute') ? 1.2 : 1;
-      const shuraSilverMult = run.encounterMeta?.shuraSilverMult || ((run.shuraDepth || 0) >= 1 ? (1 + run.shuraDepth * 0.25) : 1);
-      const shuraEliteJade = (run.shuraDepth || 0) >= 1 && (enemy.eliteAffix || enemy.isBoss) ? Math.min(4, run.shuraDepth) : 0;
+      const jadeMetaMult = run.metaBonuses?.jadeBonusMult || 1.0;
+      const shuraSilverMult = run.encounterMeta?.shuraSilverMult || ((run.shuraDepth || 0) >= 1 ? (1 + run.shuraDepth * 0.28) : 1);
+      const shuraEliteJade = (run.shuraDepth || 0) >= 1 && (enemy.eliteAffix || enemy.isBoss) ? Math.min(8, run.shuraDepth) : 0;
       const silverDrop = Math.round((enemy.isBoss ? 40 : (enemy.eliteAffix ? 14 : 6)) * fluteSilver * shuraSilverMult);
-      const jadeDrop = Math.round(((enemy.isBoss ? 18 : (enemy.eliteAffix ? 6 : 2)) + shuraEliteJade) * fluteJade);
+      const jadeDrop = Math.round(((enemy.isBoss ? 18 : (enemy.eliteAffix ? 6 : 2)) + shuraEliteJade) * fluteJade * jadeMetaMult);
       run.silver += silverDrop;
       run.silverEarned += silverDrop;
       run.jadeEarned += jadeDrop;
+
+      if (enemy.isShuraHunter) {
+        const hunterDepth = Math.max(1, run.shuraDepth || 1);
+        const bonusSilver = Math.round((55 + hunterDepth * 20) * fluteSilver);
+        const bonusJade = Math.round((24 + hunterDepth * 10) * fluteJade * jadeMetaMult);
+        run.silver += bonusSilver;
+        run.silverEarned += bonusSilver;
+        run.jadeEarned += bonusJade;
+        const forgeDef = pick(INFINITE_FORGE_UPS);
+        if (forgeDef) {
+          this._applyForgeUpgrade(forgeDef.id, 1);
+          this.game?.ui?.showToast?.(
+            `斩杀修罗猎手！获「${forgeDef.name}」+1、纹银 +${bonusSilver}、玉魂 +${bonusJade}`,
+            'gold'
+          );
+        } else {
+          this.game?.ui?.showToast?.(
+            `斩杀修罗猎手！获纹银 +${bonusSilver}、玉魂 +${bonusJade}`,
+            'gold'
+          );
+        }
+      }
 
       const save = this._getSave();
       if (!save.defeatedEnemies || typeof save.defeatedEnemies !== 'object') {

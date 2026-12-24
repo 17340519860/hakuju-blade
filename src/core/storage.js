@@ -15,17 +15,17 @@ export const META_UPGRADES = [
     id: 'vitality',
     name: '气血本源',
     iconGlyph: '命',
-    maxLevel: 5,
-    costs: [20, 35, 55, 80, 110],
-    summary: '每级提升最大气血 +15',
-    effectText: (lv) => `最大气血 +${lv * 15}`
+    maxLevel: 10,
+    costs: [20, 35, 55, 80, 110, 145, 190, 245, 310, 390],
+    summary: '每级提升最大气血 +18',
+    effectText: (lv) => `最大气血 +${lv * 18}`
   },
   {
     id: 'edge',
     name: '淬刃锻锋',
     iconGlyph: '锋',
-    maxLevel: 5,
-    costs: [25, 45, 70, 100, 135],
+    maxLevel: 10,
+    costs: [25, 45, 70, 100, 135, 180, 235, 300, 380, 475],
     summary: '每级提升全部斩击伤害 +8%',
     effectText: (lv) => `伤害 +${lv * 8}%`
   },
@@ -33,8 +33,8 @@ export const META_UPGRADES = [
     id: 'iai_flow',
     name: '明镜止水',
     iconGlyph: '镜',
-    maxLevel: 4,
-    costs: [30, 55, 85, 120],
+    maxLevel: 8,
+    costs: [30, 55, 85, 120, 165, 220, 290, 375],
     summary: '每级提升居合回充速度 +12%',
     effectText: (lv) => `居合回充 +${lv * 12}%`
   },
@@ -42,28 +42,46 @@ export const META_UPGRADES = [
     id: 'silver_pouch',
     name: '行囊纹银',
     iconGlyph: '银',
-    maxLevel: 4,
-    costs: [20, 40, 65, 95],
-    summary: '每级开局额外携带 +35 纹银',
-    effectText: (lv) => `初始纹银 +${lv * 35}`
+    maxLevel: 6,
+    costs: [20, 40, 65, 95, 135, 185],
+    summary: '每级开局额外携带 +40 纹银',
+    effectText: (lv) => `初始纹银 +${lv * 40}`
   },
   {
     id: 'parry_grace',
     name: '心眼修为',
     iconGlyph: '心',
-    maxLevel: 3,
-    costs: [35, 70, 115],
-    summary: '每级放宽招架窗口 +8%，并提升架势伤害 +12%',
-    effectText: (lv) => `招架窗 +${lv * 8}% / 架势伤 +${lv * 12}%`
+    maxLevel: 6,
+    costs: [35, 70, 115, 165, 225, 300],
+    summary: '每级放宽招架窗口 +7%，并提升架势伤害 +14%',
+    effectText: (lv) => `招架窗 +${lv * 7}% / 架势伤 +${lv * 14}%`
   },
   {
     id: 'paper_doll',
     name: '替身纸人',
     iconGlyph: '替',
-    maxLevel: 1,
-    costs: [100],
-    summary: '每局获得 1 次免死复活，回复 45% 气血并震开周围敌人',
-    effectText: (lv) => (lv >= 1 ? '已启封（每局 1 次）' : '未启封')
+    maxLevel: 2,
+    costs: [100, 260],
+    summary: '每级获得 1 次免死复活，回复 45% 气血并震开周围敌人',
+    effectText: (lv) => (lv >= 1 ? `已启封（每局 ${lv} 次）` : '未启封')
+  },
+  {
+    id: 'shura_insight',
+    name: '修罗悟道',
+    iconGlyph: '悟',
+    maxLevel: 8,
+    costs: [35, 65, 105, 155, 215, 285, 370, 470],
+    summary: '每级玉魂获取 +12%、提升无尽破界权重（每 2 级开局重铸 +1）',
+    effectText: (lv) => `玉魂 +${lv * 12}% / 破界权重 +${lv * 12}% / 重铸 +${Math.floor(lv / 2)}`
+  },
+  {
+    id: 'blade_luminescence',
+    name: '剑芒灵韵',
+    iconGlyph: '芒',
+    maxLevel: 8,
+    costs: [40, 75, 115, 165, 225, 295, 380, 480],
+    summary: '每级暴击伤害 +10%，斩杀处决额外回复 2 气血',
+    effectText: (lv) => `暴伤 +${lv * 10}% / 处决回血 +${lv * 2}`
   }
 ];
 
@@ -107,7 +125,9 @@ function createDefaultSave() {
       iai_flow: 0,
       silver_pouch: 0,
       parry_grace: 0,
-      paper_doll: 0
+      paper_doll: 0,
+      shura_insight: 0,
+      blade_luminescence: 0
     },
     unlockedWeapons: DEFAULT_UNLOCKED_WEAPONS.slice(),
     discoveredPerks: [],
@@ -309,14 +329,20 @@ export function unlockWeaponWithSouls(save, weaponId) {
 export function getMetaBonuses(save) {
   const clean = sanitizeSave(save);
   const u = clean.upgrades;
+  const shuraInsight = u.shura_insight || 0;
+  const bladeLum = u.blade_luminescence || 0;
   return {
-    maxHpBonus: u.vitality * 15,
+    maxHpBonus: u.vitality * 18,
     dmgMult: Number((1 + u.edge * 0.08).toFixed(4)),
     iaiRechargeMult: Number((1 + u.iai_flow * 0.12).toFixed(4)),
-    startSilver: u.silver_pouch * 35,
-    parryWindowBonus: Number((u.parry_grace * 0.08).toFixed(4)),
-    postureDmgMult: Number((1 + u.parry_grace * 0.12).toFixed(4)),
-    revives: u.paper_doll >= 1 ? 1 : 0,
-    bonusRerolls: 0
+    startSilver: u.silver_pouch * 40,
+    parryWindowBonus: Number((u.parry_grace * 0.07).toFixed(4)),
+    postureDmgMult: Number((1 + u.parry_grace * 0.14).toFixed(4)),
+    revives: u.paper_doll || 0,
+    jadeBonusMult: Number((1 + shuraInsight * 0.12).toFixed(4)),
+    critDmgBonus: Number((bladeLum * 0.10).toFixed(4)),
+    execHealBonus: bladeLum * 2,
+    bonusRerolls: Math.floor(shuraInsight / 2),
+    ascendWeightBonus: Number((shuraInsight * 0.12).toFixed(4))
   };
 }

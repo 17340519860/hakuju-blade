@@ -22,7 +22,7 @@ import {
   getActiveResonances
 } from '../data/perks.js';
 import { TEAHOUSE_OPTIONS } from '../data/events.js';
-import { ACTS, getShuraEdictById, rollShuraEdictChoices } from '../data/stages.js';
+import { ACTS, SHURA_EDICTS, ELITE_AFFIX_META, getShuraEdictById, rollShuraEdictChoices } from '../data/stages.js';
 
 const UI_SVG_ICONS = {
   pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="18"/></svg>',
@@ -263,7 +263,104 @@ function uiGetKeybindPreset(save) {
 function uiGetEdictTone(edictId) {
   if (edictId === 'edict_blood_tether' || edictId === 'edict_blade_duel') return 'gold';
   if (edictId === 'edict_mirror_court' || edictId === 'edict_thunder_altar') return 'indigo';
+  if (edictId === 'edict_mirror_duel') return 'jade';
+  if (edictId === 'edict_overlord_hunt') return 'crimson';
   return 'vermilion';
+}
+
+function uiGetEdictChipClass(edictId) {
+  const tone = uiGetEdictTone(edictId);
+  if (tone === 'gold') return 'is-gold';
+  if (tone === 'indigo') return 'is-indigo';
+  if (tone === 'jade') return 'is-jade';
+  if (tone === 'crimson') return 'is-crimson';
+  return '';
+}
+
+function uiGetEdictCardToneClasses(edictId) {
+  const tone = uiGetEdictTone(edictId);
+  if (tone === 'gold') return { card: 'tone-gold', seal: 'is-gold' };
+  if (tone === 'indigo') return { card: 'tone-indigo', seal: 'is-indigo' };
+  if (tone === 'jade') return { card: 'tone-jade', seal: 'is-jade' };
+  if (tone === 'crimson') return { card: 'tone-crimson', seal: 'is-crimson' };
+  return { card: '', seal: '' };
+}
+
+function uiGetAdaptivePressure(state, run) {
+  const raw = Number(
+    state?.adaptivePressure
+    ?? run?.adaptivePressure
+    ?? state?.shuraPressure
+    ?? run?.shuraPressure
+    ?? state?.pressureMult
+    ?? run?.pressureMult
+    ?? state?.encounterMeta?.adaptivePressure
+    ?? run?.encounterMeta?.adaptivePressure
+    ?? state?.encounterMeta?.pressureMult
+    ?? run?.encounterMeta?.pressureMult
+    ?? state?.encounterMeta?.pressure
+    ?? run?.encounterMeta?.pressure
+    ?? 0
+  );
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
+function uiGetForgeStackList(run) {
+  if (!run) return [];
+  const items = [];
+  const metaMap = new Map();
+  if (Array.isArray(run.shopInventory?.forgeItems)) {
+    for (const fi of run.shopInventory.forgeItems) {
+      if (fi && fi.id) metaMap.set(fi.id, fi);
+    }
+  }
+  const src = run.forgeStacks || run.forgePurchases || null;
+  if (!src) return items;
+  if (src instanceof Map) {
+    for (const [id, count] of src.entries()) {
+      const n = Number(count) || 0;
+      if (n <= 0) continue;
+      const meta = metaMap.get(id) || {};
+      items.push({ id, name: meta.name || id, glyph: meta.iconGlyph || meta.glyph || '淬', count: n });
+    }
+  } else if (Array.isArray(src)) {
+    for (const entry of src) {
+      if (!entry) continue;
+      const id = entry.id || entry.key || 'forge';
+      const n = Number(entry.stacks ?? entry.count ?? 0) || 0;
+      if (n <= 0) continue;
+      const meta = metaMap.get(id) || {};
+      items.push({ id, name: entry.name || meta.name || id, glyph: entry.iconGlyph || entry.glyph || meta.iconGlyph || meta.glyph || '淬', count: n });
+    }
+  } else if (typeof src === 'object') {
+    for (const [id, val] of Object.entries(src)) {
+      const n = typeof val === 'number' ? val : Number(val?.stacks ?? val?.count ?? 0);
+      if (!(n > 0)) continue;
+      const meta = metaMap.get(id) || (typeof val === 'object' ? val : {});
+      items.push({ id, name: meta.name || id, glyph: meta.iconGlyph || meta.glyph || '淬', count: n });
+    }
+  }
+  return items;
+}
+
+function uiRenderPerkChipHtml(perk, level, key) {
+  const school = SCHOOL_META[perk.school] || {};
+  const isAsc = level > 3;
+  const lvLabel = isAsc ? `Lv.${level}` : String(level);
+  const styleAttr = isAsc ? '' : ` style="border-color:${uiEscapeHtml(school.color || '#336699')}"`;
+  return `<span class="hk-mini-chip${isAsc ? ' is-ascended-chip' : ''}" data-tip-key="${key}"${styleAttr}>${uiEscapeHtml(perk.iconGlyph || school.badge || '印')}<span class="hk-chip-lv">${lvLabel}</span></span>`;
+}
+
+function uiFormatSchoolResonanceTooltip(school) {
+  if (!school) return '集齐同派 2 / 3 / 4 件依次解锁共鸣、极意与终极四相';
+  const r2 = uiFormatResonanceDesc(school.resonance2);
+  const r3 = uiFormatResonanceDesc(school.resonance3);
+  const r4 = uiFormatResonanceDesc(school.resonance4);
+  const lines = [];
+  if (r2) lines.push(`2件共鸣：${r2}`);
+  if (r3) lines.push(`3件极意：${r3}`);
+  if (r4) lines.push(`4件终极四相：${r4}`);
+  return lines.join('\n') || '集齐同派 2 / 3 / 4 件依次解锁共鸣、极意与终极四相';
 }
 
 function uiResolveEdictList(rawEdicts) {
@@ -1089,8 +1186,7 @@ export class UIManager {
 
     const edictChipsHtml = activeEdicts.length
       ? activeEdicts.map((ed, idx) => {
-          const tone = uiGetEdictTone(ed.id);
-          const toneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+          const toneCls = uiGetEdictChipClass(ed.id);
           const key = `map_edict_${idx}_${ed.id}`;
           this.tooltipData.set(key, {
             title: ed.name || ed.title,
@@ -1105,14 +1201,28 @@ export class UIManager {
       ? perks.map(({ perk, level }, idx) => {
           const school = SCHOOL_META[perk.school] || {};
           const key = `map_perk_${idx}_${perk.id}`;
+          const ascMeta = level > 3 ? ` · 破界 +${level - 3}` : '';
           this.tooltipData.set(key, {
             title: `${perk.name} Lv.${level}`,
-            meta: `${school.name || perk.school} · ${RARITY_META[perk.rarity]?.name || '凡品'}`,
+            meta: `${school.name || perk.school} · ${RARITY_META[perk.rarity]?.name || '凡品'}${ascMeta}`,
             desc: uiFormatPerkLevelText(perk, level)
           });
-          return `<span class="hk-mini-chip" data-tip-key="${key}" style="border-color:${uiEscapeHtml(school.color || '#336699')}">${uiEscapeHtml(perk.iconGlyph || school.badge || '印')}<span class="hk-chip-lv">${level}</span></span>`;
+          return uiRenderPerkChipHtml(perk, level, key);
         }).join('')
       : '<span class="hk-soft" style="font-size:0.82em;">尚未习得心法</span>';
+
+    const forgeStacks = uiGetForgeStackList(run);
+    const forgeChipsHtml = forgeStacks.length
+      ? forgeStacks.map((fs, idx) => {
+          const key = `map_forge_${idx}_${fs.id}`;
+          this.tooltipData.set(key, {
+            title: `${fs.name}`,
+            meta: '神锻淬玉',
+            desc: `已叠加淬炼 ×${fs.count}`
+          });
+          return `<span class="hk-mini-chip is-ascended-chip" data-tip-key="${key}">${uiEscapeHtml(fs.glyph)}<span class="hk-chip-lv">×${fs.count}</span></span>`;
+        }).join('')
+      : '';
 
     const relicChipsHtml = relics.length
       ? relics.map((relic, idx) => {
@@ -1128,12 +1238,12 @@ export class UIManager {
 
     const resHtml = resonances.length
       ? resonances.map((r) => `
-          <div class="hk-res-item">
-            <strong>${uiEscapeHtml(r.name)} (${r.tier}件)</strong>
+          <div class="hk-res-item${(r.tier || 0) >= 4 ? ' is-tier4' : ''}">
+            <strong>${uiEscapeHtml(r.name)} (${r.tier}件${(r.tier || 0) >= 4 ? '·四相' : ''})</strong>
             <div class="hk-muted" style="font-size:0.88em;">${uiEscapeHtml(r.description || '')}</div>
           </div>
         `).join('')
-      : '<span class="hk-soft" style="font-size:0.82em;">同派两件心法即可共鸣</span>';
+      : '<span class="hk-soft" style="font-size:0.82em;">同派 2/3/4 件依次解锁共鸣、极意与四相</span>';
 
     this.screenLayer.innerHTML = `
       <div class="hk-screen-backdrop">
@@ -1196,6 +1306,13 @@ export class UIManager {
                   <div class="hk-sidebar-section-title">随身遗物 (${relics.length})</div>
                   <div class="hk-chip-row">${relicChipsHtml}</div>
                 </div>
+                ${forgeChipsHtml
+                  ? `<div>
+                       <div class="hk-sidebar-section-title">神锻淬玉 (${forgeStacks.reduce((s, x) => s + x.count, 0)}层)</div>
+                       <div class="hk-chip-row">${forgeChipsHtml}</div>
+                     </div>`
+                  : ''
+                }
               </aside>
             </div>
           </div>
@@ -1292,7 +1409,10 @@ export class UIManager {
         </div>
 
         <div class="hk-hud-top-center">
-          <div class="hk-room-pill hk-glass-soft" id="hud-room-pill">晨雾樱庭 · 波次 1/1</div>
+          <div class="hk-room-row">
+            <div class="hk-room-pill hk-glass-soft" id="hud-room-pill">晨雾樱庭 · 波次 1/1</div>
+            <span class="hk-pressure-badge hk-glass-soft" id="hud-pressure-badge" style="display:none;"></span>
+          </div>
           <div class="hk-shura-edict-bar" id="hud-shura-edict-bar" style="display:none;"></div>
           <div class="hk-rotate-hint hk-glass-soft ${isRotateDismissed ? 'is-dismissed' : ''}" id="hud-rotate-hint">
             <span>横屏游玩视野更佳</span>
@@ -1381,6 +1501,7 @@ export class UIManager {
       silver: this.screenLayer.querySelector('#hud-silver'),
       jade: this.screenLayer.querySelector('#hud-jade'),
       roomPill: this.screenLayer.querySelector('#hud-room-pill'),
+      pressureBadge: this.screenLayer.querySelector('#hud-pressure-badge'),
       shuraEdictBar: this.screenLayer.querySelector('#hud-shura-edict-bar'),
       rotateHint: this.screenLayer.querySelector('#hud-rotate-hint'),
       rotateDismiss: this.screenLayer.querySelector('#hud-rotate-dismiss'),
@@ -1631,6 +1752,20 @@ export class UIManager {
       refs.roomPill.textContent = roomText;
     }
 
+    // Compact Adaptive Pressure badge in Endless Shura mode
+    const pressureVal = shuraDepth >= 1 ? uiGetAdaptivePressure(state, run) : 0;
+    const pressureText = pressureVal > 0 ? `业压 ×${pressureVal.toFixed(2)}` : '';
+    if (refs.pressureBadge && cache.pressureText !== pressureText) {
+      cache.pressureText = pressureText;
+      if (pressureText) {
+        refs.pressureBadge.style.display = '';
+        refs.pressureBadge.textContent = pressureText;
+      } else {
+        refs.pressureBadge.style.display = 'none';
+        refs.pressureBadge.textContent = '';
+      }
+    }
+
     // Active Shura Edict badges below top-center pill
     const activeEdicts = uiResolveEdictList(state.activeEdicts || run.activeEdicts);
     const edictSig = activeEdicts.map((e) => e.id).join(',');
@@ -1639,8 +1774,7 @@ export class UIManager {
       if (activeEdicts.length > 0 && shuraDepth >= 1) {
         refs.shuraEdictBar.style.display = 'flex';
         refs.shuraEdictBar.innerHTML = activeEdicts.map((ed) => {
-          const tone = uiGetEdictTone(ed.id);
-          const toneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+          const toneCls = uiGetEdictChipClass(ed.id);
           const tip = `${ed.name || ed.title}：${ed.risk || ''} / ${ed.reward || ed.desc || ''}`;
           return `<span class="hk-shura-edict-chip ${toneCls}" title="${uiEscapeHtml(tip)}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
         }).join('');
@@ -1733,12 +1867,13 @@ export class UIManager {
       refs.perkChips.innerHTML = perks.map(({ perk, level }, idx) => {
         const school = SCHOOL_META[perk.school] || {};
         const key = `hud_perk_${idx}_${perk.id}`;
+        const ascMeta = level > 3 ? ` · 破界 +${level - 3}` : '';
         this.tooltipData.set(key, {
           title: `${perk.name} Lv.${level}`,
-          meta: `${school.name || perk.school} · ${RARITY_META[perk.rarity]?.name || '凡品'}`,
+          meta: `${school.name || perk.school} · ${RARITY_META[perk.rarity]?.name || '凡品'}${ascMeta}`,
           desc: uiFormatPerkLevelText(perk, level)
         });
-        return `<span class="hk-mini-chip" data-tip-key="${key}" style="border-color:${uiEscapeHtml(school.color || '#336699')}">${uiEscapeHtml(perk.iconGlyph || school.badge || '印')}<span class="hk-chip-lv">${level}</span></span>`;
+        return uiRenderPerkChipHtml(perk, level, key);
       }).join('');
 
       refs.relicChips.innerHTML = relics.map((relic, idx) => {
@@ -1763,16 +1898,20 @@ export class UIManager {
     for (const item of raw) {
       if (!item) continue;
       if (item.perk) {
+        const cur = uiGetRunPerkLevel(run, item.perk.id);
+        const nextLevel = item.nextLevel ?? (cur + 1);
         list.push({
           perk: item.perk,
-          nextLevel: item.nextLevel ?? (uiGetRunPerkLevel(run, item.perk.id) + 1),
-          isUpgrade: Boolean(item.isUpgrade ?? (uiGetRunPerkLevel(run, item.perk.id) > 0))
+          nextLevel,
+          isUpgrade: Boolean(item.isUpgrade ?? (cur > 0)),
+          isAscend: Boolean(item.isAscend ?? (nextLevel > 3))
         });
       } else {
         const perk = typeof item === 'string' ? getPerkById(item) : (getPerkById(item.id) || item);
         if (perk) {
           const cur = uiGetRunPerkLevel(run, perk.id);
-          list.push({ perk, nextLevel: cur + 1, isUpgrade: cur > 0 });
+          const nextLevel = cur + 1;
+          list.push({ perk, nextLevel, isUpgrade: cur > 0, isAscend: nextLevel > 3 });
         }
       }
     }
@@ -1812,62 +1951,75 @@ export class UIManager {
 
     const cardsHtml = choices.map((entry, idx) => {
       const { perk, nextLevel, isUpgrade } = entry;
+      const isAscend = Boolean(entry.isAscend || nextLevel > 3);
       const school = SCHOOL_META[perk.school] || { name: perk.school, color: '#336699', badge: '印' };
       const rarity = RARITY_META[perk.rarity] || { name: '凡品', color: '#475569' };
       const curLv = Math.max(0, nextLevel - 1);
       const curOwnedCount = schoolCounts[perk.school] || 0;
       const projected = isUpgrade ? curOwnedCount : curOwnedCount + 1;
 
-      const pipHtml = [1, 2, 3].map((step) => {
-        if (step <= curOwnedCount) return '<span class="hk-res-pip is-filled"></span>';
-        if (!isUpgrade && step === projected) return '<span class="hk-res-pip is-preview"></span>';
-        return '<span class="hk-res-pip"></span>';
+      const pipHtml = [1, 2, 3, 4].map((step) => {
+        const tierCls = step === 4 ? ' is-tier4' : '';
+        if (step <= curOwnedCount) return `<span class="hk-res-pip is-filled${tierCls}"></span>`;
+        if (!isUpgrade && step === projected) return `<span class="hk-res-pip is-preview${tierCls}"></span>`;
+        return `<span class="hk-res-pip${tierCls}"></span>`;
       }).join('');
 
-      let resHint = `共鸣 ${curOwnedCount}/3`;
-      let resTipDesc = uiFormatResonanceDesc(school.resonance2) || '集齐同派两件即可触发共鸣';
+      let resHint = `共鸣 ${curOwnedCount}/4`;
       if (!isUpgrade && projected === 2) {
-        resHint = `达成 2件共鸣`;
-        resTipDesc = uiFormatResonanceDesc(school.resonance2) || resHint;
+        resHint = '达成 2件共鸣';
       } else if (!isUpgrade && projected === 3) {
-        resHint = `达成 3件极意`;
-        resTipDesc = uiFormatResonanceDesc(school.resonance3) || resHint;
+        resHint = '达成 3件极意';
+      } else if (!isUpgrade && projected >= 4) {
+        resHint = '达成 4件终极四相';
+      } else if (curOwnedCount >= 4) {
+        resHint = '已成 4件终极四相';
+      } else if (curOwnedCount === 3) {
+        resHint = '已成 3件极意 (3/4)';
+      } else if (curOwnedCount === 2) {
+        resHint = '已成 2件共鸣 (2/4)';
       }
       const resTipKey = `draft_res_${idx}_${perk.id}`;
       this.tooltipData.set(resTipKey, {
-        title: `${school.name}流派共鸣 (${projected}/3)`,
-        meta: projected >= 3 ? '3件极意' : (projected >= 2 ? '2件共鸣' : '共鸣进度'),
-        desc: resTipDesc
+        title: `${school.name}流派共鸣 (${Math.min(projected, 4)}/4)`,
+        meta: projected >= 4 ? '4件终极四相' : (projected >= 3 ? '3件极意' : (projected >= 2 ? '2件共鸣' : '2件共鸣 / 3件极意 / 4件终极四相')),
+        desc: uiFormatSchoolResonanceTooltip(school)
       });
 
+      const badgeHtml = isAscend
+        ? `<span class="hk-tag is-ascended-tag">破界 +${nextLevel - 3} · 超凡</span>`
+        : `<span class="hk-tag" style="color:${uiEscapeHtml(rarity.color)};border-color:${uiEscapeHtml(rarity.color)}55;">${uiEscapeHtml(rarity.name)}</span>`;
+
+      const levelSubtitle = isAscend
+        ? `破界突破 Lv.${curLv} -> Lv.${nextLevel}`
+        : (isUpgrade ? `升阶 Lv.${curLv} -> Lv.${nextLevel}` : `新习得 · Lv.${nextLevel}`);
+
       return `
-        <button class="hk-perk-card hk-sheen rarity-${uiEscapeHtml(perk.rarity || 'common')}" data-pick-perk="${uiEscapeHtml(perk.id)}">
+        <button class="hk-perk-card hk-sheen rarity-${uiEscapeHtml(perk.rarity || 'common')}${isAscend ? ' is-ascended' : ''}" data-pick-perk="${uiEscapeHtml(perk.id)}">
           <div class="hk-perk-top">
             <div class="hk-row">
               <span class="hk-tag" style="color:${uiEscapeHtml(school.color)};border-color:${uiEscapeHtml(school.color)}44;background:${uiEscapeHtml(school.bgTint || 'rgba(51,102,153,0.08)')};">
                 ${uiEscapeHtml(school.name)}
               </span>
-              <span class="hk-tag" style="color:${uiEscapeHtml(rarity.color)};border-color:${uiEscapeHtml(rarity.color)}55;">
-                ${uiEscapeHtml(rarity.name)}
-              </span>
+              ${badgeHtml}
             </div>
             <span class="hk-perk-key-badge">${idx + 1}</span>
           </div>
           <div class="hk-perk-head">
-            <div class="hk-seal" style="border-color:${uiEscapeHtml(school.color)};color:${uiEscapeHtml(school.color)};">
+            <div class="hk-seal${isAscend ? ' is-gold' : ''}" style="${isAscend ? '' : `border-color:${uiEscapeHtml(school.color)};color:${uiEscapeHtml(school.color)};`}">
               ${uiEscapeHtml(perk.iconGlyph || school.badge || '印')}
             </div>
             <div>
               <div class="hk-perk-name">${uiEscapeHtml(perk.name)}</div>
-              <div class="hk-soft" style="font-size:0.8em;">
-                ${isUpgrade ? `升阶 Lv.${curLv} -> Lv.${nextLevel}` : `新习得 · Lv.${nextLevel}`}
+              <div class="hk-soft" style="font-size:0.8em;${isAscend ? 'color:#a12f2f;font-weight:700;' : ''}">
+                ${levelSubtitle}
               </div>
             </div>
           </div>
           <div class="hk-perk-summary">${uiEscapeHtml(perk.summary || '')}</div>
           <div class="hk-perk-diff">
             ${isUpgrade ? `<span class="hk-perk-diff-prev">当前：${uiEscapeHtml(uiFormatPerkLevelText(perk, curLv))}</span>` : ''}
-            <span class="hk-perk-diff-next">${isUpgrade ? '进阶：' : '效果：'}${uiEscapeHtml(uiFormatPerkLevelText(perk, nextLevel))}</span>
+            <span class="hk-perk-diff-next">${isAscend ? '破界：' : (isUpgrade ? '进阶：' : '效果：')}${uiEscapeHtml(uiFormatPerkLevelText(perk, nextLevel))}</span>
           </div>
           <div class="hk-perk-res-track" data-tip-key="${resTipKey}">
             <span>${uiEscapeHtml(resHint)}</span>
@@ -1960,18 +2112,17 @@ export class UIManager {
     const silverMult = (1 + shuraDepth * 0.25).toFixed(2);
     const jadeBonus = shuraDepth * 8;
 
+    const totalEdicts = Array.isArray(SHURA_EDICTS) && SHURA_EDICTS.length > 0 ? SHURA_EDICTS.length : 8;
     const cardsHtml = choices.map((ed, idx) => {
-      const tone = uiGetEdictTone(ed.id);
-      const toneCardCls = tone === 'gold' ? 'tone-gold' : (tone === 'indigo' ? 'tone-indigo' : '');
-      const sealToneCls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+      const toneCls = uiGetEdictCardToneClasses(ed.id);
       const extraNote = ed.id === 'edict_relentless_tide'
         ? `赏金再 +20% · 玉魂 +${Math.round(shuraDepth * 3 + 4)}`
         : `纹银 x${silverMult} · 玉魂 +${jadeBonus}`;
       return `
-        <button class="hk-shura-choice-card hk-sheen ${toneCardCls}" data-shura-edict="${uiEscapeHtml(ed.id)}">
+        <button class="hk-shura-choice-card hk-sheen ${toneCls.card}" data-shura-edict="${uiEscapeHtml(ed.id)}">
           <div class="hk-perk-top">
             <div class="hk-row">
-              <div class="hk-seal is-sm ${sealToneCls}">${uiEscapeHtml(ed.glyph || '令')}</div>
+              <div class="hk-seal is-sm ${toneCls.seal}">${uiEscapeHtml(ed.glyph || '令')}</div>
               <div>
                 <div class="hk-perk-name">${uiEscapeHtml(ed.title || ed.name)}</div>
                 <div class="hk-soft" style="font-size:0.78em;">${uiEscapeHtml(extraNote)}</div>
@@ -2005,7 +2156,7 @@ export class UIManager {
           <div class="hk-modal-body">
             ${choices.length > 0
               ? `<div class="hk-shura-choice-grid">${cardsHtml}</div>`
-              : '<div class="hk-empty-state">六道修罗律令皆已刻铭。</div>'
+              : '<div class="hk-empty-state">当前所有修罗律令皆已刻铭。</div>'
             }
           </div>
           <div class="hk-modal-footer">
@@ -2013,7 +2164,7 @@ export class UIManager {
             <span class="hk-soft hk-draft-touch-hint" style="font-size:0.84em;">轻点卡牌颁下律令</span>
             ${choices.length === 0
               ? '<button class="hk-btn hk-btn-primary" data-action="skip-edict">踏入修罗</button>'
-              : `<span class="hk-tag is-vermilion">已铭 ${run?.activeEdicts?.length || 0} / 6</span>`
+              : `<span class="hk-tag is-vermilion">已铭 ${run?.activeEdicts?.length || 0} / ${totalEdicts}</span>`
             }
           </div>
         </div>
@@ -2039,7 +2190,7 @@ export class UIManager {
   _renderTeahouse() {
     const run = this._getRun();
     const player = run?.player || {};
-    const upgradeable = uiGetRunPerkList(run).filter(({ perk, level }) => level < (perk.maxLevel || 3));
+    const upgradeable = uiGetRunPerkList(run).filter(({ level }) => level >= 1);
     if (!upgradeable.some(({ perk }) => perk.id === this.selectedHonePerkId)) {
       this.selectedHonePerkId = upgradeable[0]?.perk.id || null;
     }
@@ -2054,14 +2205,20 @@ export class UIManager {
       const honePickerHtml = isHone
         ? (upgradeable.length > 0
             ? `<div class="hk-hone-picker">
-                 ${upgradeable.map(({ perk, level }) => `
-                   <button type="button" class="hk-hone-chip ${perk.id === this.selectedHonePerkId ? 'is-active' : ''}"
-                           data-hone-perk="${uiEscapeHtml(perk.id)}">
-                     ${uiEscapeHtml(perk.name)} Lv.${level} -> ${level + 1}
-                   </button>
-                 `).join('')}
+                 ${upgradeable.map(({ perk, level }) => {
+                   const isAsc = level >= 3;
+                   const label = isAsc
+                     ? `${perk.name} 破界至 Lv.${level + 1}`
+                     : `${perk.name} Lv.${level} -> ${level + 1}`;
+                   return `
+                     <button type="button" class="hk-hone-chip ${isAsc ? 'is-ascended' : ''} ${perk.id === this.selectedHonePerkId ? 'is-active' : ''}"
+                             data-hone-perk="${uiEscapeHtml(perk.id)}">
+                       ${uiEscapeHtml(label)}
+                     </button>
+                   `;
+                 }).join('')}
                </div>`
-            : '<div class="hk-soft" style="font-size:0.82em;">暂无可淬炼的心法（需拥有未满级心法）</div>')
+            : '<div class="hk-soft" style="font-size:0.82em;">暂无可淬炼的心法（需先习得至少一项心法）</div>')
         : '';
 
       return `
@@ -2225,6 +2382,38 @@ export class UIManager {
       `
       : '';
 
+    const forgeStacksMap = run?.forgeStacks || {};
+    const forgeHtml = (inv.forgeItems || []).map((entry, idx) => {
+      if (!entry) return '';
+      const id = entry.id || entry.key || `forge_${idx}`;
+      const name = entry.name || '神锻淬玉';
+      const glyph = entry.iconGlyph || entry.glyph || '淬';
+      const rawStacks = entry.stacks ?? entry.count ?? entry.boughtCount ?? forgeStacksMap[id] ?? 0;
+      const stacks = Math.max(0, Number(typeof rawStacks === 'object' ? (rawStacks?.stacks ?? rawStacks?.count ?? 0) : rawStacks) || 0);
+      const cost = Math.max(0, Number(entry.cost ?? entry.price ?? 80) || 0);
+      const desc = entry.summary || entry.desc || entry.description || entry.detail || '可无限叠加淬炼，持续突破战力上限。';
+      const canBuy = !entry.sold && silver >= cost;
+
+      return `
+        <div class="hk-shop-item is-forge-item">
+          <div class="hk-row" style="justify-content:space-between;">
+            <span class="hk-tag is-ascended-tag">无限淬炼</span>
+            <span class="hk-tag is-gold">已淬炼 ×${stacks}</span>
+          </div>
+          <div class="hk-row">
+            <div class="hk-seal is-sm is-gold">${uiEscapeHtml(glyph)}</div>
+            <strong class="hk-serif">${uiEscapeHtml(name)}</strong>
+          </div>
+          <div class="hk-muted" style="font-size:0.84em;line-height:1.5;">${uiEscapeHtml(desc)}</div>
+          <div style="margin-top:auto;">
+            <button class="hk-btn hk-btn-gold hk-btn-sm" style="width:100%;" data-shop-cat="forge" data-shop-idx="${idx}" ${canBuy ? '' : 'disabled'}>
+              ${cost} 纹银淬炼
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
     const suppliesHtml = healHtml + tokenHtml;
     const rerollCost = inv.rerollCost ?? 35;
 
@@ -2236,13 +2425,14 @@ export class UIManager {
               <div class="hk-seal is-gold">锻</div>
               <div>
                 <h2 class="hk-modal-title">白昼锻肆</h2>
-                <div class="hk-modal-subtitle">以纹银购置秘卷、遗物与干粮补给</div>
+                <div class="hk-modal-subtitle">以纹银购置秘卷、遗物、神锻淬玉与干粮补给</div>
               </div>
             </div>
             <div class="hk-currency-pill"><span class="hk-currency-dot is-silver"></span>纹银 ${silver}</div>
           </div>
           <div class="hk-modal-body">
             ${perksHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">心法秘卷</div><div class="hk-shop-grid">${perksHtml}</div></div>` : ''}
+            ${forgeHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">神锻淬玉 · 无限突破</div><div class="hk-shop-grid">${forgeHtml}</div></div>` : ''}
             ${relicsHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">传世遗物</div><div class="hk-shop-grid">${relicsHtml}</div></div>` : ''}
             ${suppliesHtml ? `<div class="hk-shop-section"><div class="hk-shop-section-title">行旅补给</div><div class="hk-shop-grid">${suppliesHtml}</div></div>` : ''}
           </div>
@@ -2263,8 +2453,8 @@ export class UIManager {
         this.game?.audio?.playCoin?.();
         if (this.game?.runManager?.buyShopItem) {
           const res = this.game.runManager.buyShopItem(cat, idx);
-          if (res && res.ok === false) {
-            this.showToast(res.reason || '购买失败', 'vermilion');
+          if (res === false || (res && res.ok === false)) {
+            this.showToast(res?.reason || '购买失败', 'vermilion');
             return;
           }
           if (this.currentScreen === 'shop') this._renderShop();
@@ -2459,7 +2649,7 @@ export class UIManager {
             </div>
           </div>
           <div class="hk-modal-body">
-            <div class="hk-stele-grid">${cardsHtml}</div>
+            <div class="hk-stele-grid${META_UPGRADES.length >= 8 ? ' is-eight' : ''}">${cardsHtml}</div>
           </div>
           <div class="hk-modal-footer">
             <button class="hk-btn hk-btn-ghost" data-action="refund-stele" ${totalInvested > 0 ? '' : 'disabled'}>免费重铸返还玉魂</button>
@@ -2592,6 +2782,51 @@ export class UIManager {
           }).join('')}
         </div>
       `;
+    } else if (this.codexTab === 'affixes') {
+      const uniqueAffixes = Object.values(ELITE_AFFIX_META || {}).filter((af) => af && !af.aliasOf);
+      const schoolResHtml = UI_SCHOOL_ORDER.map((sid) => {
+        const sm = SCHOOL_META[sid];
+        if (!sm) return '';
+        const r2 = uiFormatResonanceDesc(sm.resonance2);
+        const r3 = uiFormatResonanceDesc(sm.resonance3);
+        const r4 = uiFormatResonanceDesc(sm.resonance4);
+        return `
+          <div class="hk-codex-card">
+            <div class="hk-row">
+              <div class="hk-seal is-sm" style="border-color:${uiEscapeHtml(sm.color || '#336699')};color:${uiEscapeHtml(sm.color || '#336699')};">${uiEscapeHtml(sm.badge || '流')}</div>
+              <strong class="hk-serif">${uiEscapeHtml(sm.name || sid)}</strong>
+            </div>
+            ${r2 ? `<div class="hk-muted" style="font-size:0.8em;"><strong>2件共鸣：</strong>${uiEscapeHtml(r2)}</div>` : ''}
+            ${r3 ? `<div class="hk-muted" style="font-size:0.8em;"><strong>3件极意：</strong>${uiEscapeHtml(r3)}</div>` : ''}
+            ${r4 ? `<div class="hk-res-item is-tier4" style="font-size:0.8em;"><strong>4件终极四相：</strong>${uiEscapeHtml(r4)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const affixCardsHtml = uniqueAffixes.map((af) => `
+        <div class="hk-codex-card">
+          <div class="hk-row" style="justify-content:space-between;">
+            <div class="hk-row">
+              <div class="hk-seal is-sm" style="border-color:${uiEscapeHtml(af.color || '#dc4a4a')};color:${uiEscapeHtml(af.color || '#dc4a4a')};">${uiEscapeHtml(af.glyph || '煞')}</div>
+              <strong class="hk-serif">${uiEscapeHtml(af.name || af.id)}</strong>
+            </div>
+            <span class="hk-tag" style="color:${uiEscapeHtml(af.color || '#dc4a4a')};border-color:${uiEscapeHtml(af.color || '#dc4a4a')}44;background:${uiEscapeHtml(af.bgTint || 'rgba(214,69,69,0.08)')};">词缀</span>
+          </div>
+          <div class="hk-muted" style="font-size:0.82em;line-height:1.5;">${uiEscapeHtml(af.shortDesc || '')}</div>
+          ${af.counterplay ? `<div style="font-size:0.79em;color:#2c7a62;background:rgba(44,122,98,0.08);padding:5px 8px;border-radius:8px;">破招要领：${uiEscapeHtml(af.counterplay)}</div>` : ''}
+        </div>
+      `).join('');
+
+      bodyHtml = `
+        <div class="hk-shop-section">
+          <div class="hk-shop-section-title">流派共鸣 · 二/三/四相 (${UI_SCHOOL_ORDER.length})</div>
+          <div class="hk-codex-grid">${schoolResHtml}</div>
+        </div>
+        <div class="hk-shop-section">
+          <div class="hk-shop-section-title">修罗精锐词缀 (${uniqueAffixes.length})</div>
+          <div class="hk-codex-grid">${affixCardsHtml}</div>
+        </div>
+      `;
     } else {
       bodyHtml = `
         <div class="hk-codex-grid">
@@ -2625,7 +2860,7 @@ export class UIManager {
               <div>
                 <h2 class="hk-modal-title">百物图鉴</h2>
                 <div class="hk-modal-subtitle">
-                  心法收录 ${discoveredPerks.size}/${PERKS.length} · 遗物收录 ${discoveredRelics.size}/${RELICS.length}
+                  心法收录 ${discoveredPerks.size}/${PERKS.length} · 遗物收录 ${discoveredRelics.size}/${RELICS.length} · 律令 ${SHURA_EDICTS?.length || 0} 条
                 </div>
               </div>
             </div>
@@ -2634,8 +2869,9 @@ export class UIManager {
           <div class="hk-modal-body">
             <div class="hk-tabs">
               <button class="hk-tab ${this.codexTab === 'enemies' ? 'is-active' : ''}" data-codex-tab="enemies">敌酋与幕主</button>
-              <button class="hk-tab ${this.codexTab === 'perks' ? 'is-active' : ''}" data-codex-tab="perks">二十四心法</button>
-              <button class="hk-tab ${this.codexTab === 'relics' ? 'is-active' : ''}" data-codex-tab="relics">十二遗物</button>
+              <button class="hk-tab ${this.codexTab === 'perks' ? 'is-active' : ''}" data-codex-tab="perks">心法 (${PERKS.length})</button>
+              <button class="hk-tab ${this.codexTab === 'relics' ? 'is-active' : ''}" data-codex-tab="relics">遗物 (${RELICS.length})</button>
+              <button class="hk-tab ${this.codexTab === 'affixes' ? 'is-active' : ''}" data-codex-tab="affixes">共鸣与词缀</button>
             </div>
             ${bodyHtml}
           </div>
@@ -2778,8 +3014,7 @@ export class UIManager {
                        <div class="hk-chip-row">
                          ${activeEdicts.length > 0
                            ? activeEdicts.map((ed) => {
-                               const tone = uiGetEdictTone(ed.id);
-                               const cls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+                               const cls = uiGetEdictChipClass(ed.id);
                                return `<span class="hk-shura-edict-chip ${cls}" title="${uiEscapeHtml(ed.desc || ed.risk || '')}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
                              }).join('')
                            : '<span class="hk-soft" style="font-size:0.8em;">尚未铭刻律令</span>'
@@ -3122,14 +3357,36 @@ export class UIManager {
       ? perks.map(({ perk, level }, idx) => {
           const school = SCHOOL_META[perk.school] || {};
           const key = `sum_perk_${idx}_${perk.id}`;
+          const ascMeta = level > 3 ? ` · 破界 +${level - 3}` : '';
           this.tooltipData.set(key, {
             title: `${perk.name} Lv.${level}`,
-            meta: `${school.name || perk.school}`,
+            meta: `${school.name || perk.school}${ascMeta}`,
             desc: uiFormatPerkLevelText(perk, level)
           });
-          return `<span class="hk-mini-chip" data-tip-key="${key}" style="border-color:${uiEscapeHtml(school.color || '#336699')}">${uiEscapeHtml(perk.iconGlyph || '印')}<span class="hk-chip-lv">${level}</span></span>`;
+          return uiRenderPerkChipHtml(perk, level, key);
         }).join('')
       : '<span class="hk-soft" style="font-size:0.84em;">未习得心法</span>';
+
+    const resonances = uiSafeResonances(run);
+    const forgeStacks = uiGetForgeStackList(run);
+    const forgeSummaryHtml = forgeStacks.length
+      ? `<div class="hk-chip-row" style="margin-top:8px;">
+           ${forgeStacks.map((fs, idx) => {
+             const key = `sum_forge_${idx}_${fs.id}`;
+             this.tooltipData.set(key, {
+               title: fs.name,
+               meta: '神锻淬玉',
+               desc: `已淬炼 ×${fs.count}`
+             });
+             return `<span class="hk-mini-chip is-ascended-chip" data-tip-key="${key}">${uiEscapeHtml(fs.glyph)}<span class="hk-chip-lv">×${fs.count}</span></span>`;
+           }).join('')}
+         </div>`
+      : '';
+    const resSummaryHtml = resonances.length
+      ? `<div class="hk-chip-row" style="margin-bottom:8px;">
+           ${resonances.map((r) => `<span class="hk-tag ${(r.tier || 0) >= 4 ? 'is-ascended-tag' : 'is-indigo'}">${uiEscapeHtml(r.name)} (${r.tier}件)</span>`).join('')}
+         </div>`
+      : '';
 
     const relicChipsHtml = relics.length
       ? relics.map((relic, idx) => {
@@ -3199,15 +3456,16 @@ export class UIManager {
               ${activeEdicts.length > 0
                 ? `<div class="hk-chip-row" style="margin-bottom:8px;">
                      ${activeEdicts.map((ed) => {
-                       const tone = uiGetEdictTone(ed.id);
-                       const cls = tone === 'gold' ? 'is-gold' : (tone === 'indigo' ? 'is-indigo' : '');
+                       const cls = uiGetEdictChipClass(ed.id);
                        return `<span class="hk-shura-edict-chip ${cls}" title="${uiEscapeHtml(ed.desc || ed.risk || '')}">${uiEscapeHtml(ed.title || ed.name)}</span>`;
                      }).join('')}
                    </div>`
                 : ''
               }
+              ${resSummaryHtml}
               <div class="hk-chip-row" style="margin-bottom:8px;">${perkChipsHtml}</div>
               <div class="hk-chip-row">${relicChipsHtml}</div>
+              ${forgeSummaryHtml}
             </div>
           </div>
           <div class="hk-modal-footer">

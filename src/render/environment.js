@@ -1,5 +1,6 @@
 import { ARENA, ACT_THEMES } from '../core/constants.js';
 import { clamp, lerp, rand } from '../core/math.js';
+import { drawVfxSprite } from './vfxAssets.js';
 
 const ENV_PALETTES = {
   act1_sakura: {
@@ -46,16 +47,23 @@ const ENV_PALETTES = {
   }
 };
 
+// Shallow reflective courtyard puddles placed in mid-arena sightlines (low contrast, high elegance)
+const SAKURA_PUDDLES = [
+  { x: 382, y: 292, rx: 66, ry: 28, rot: -0.14 },
+  { x: 984, y: 528, rx: 74, ry: 30, rot: 0.12 },
+  { x: 326, y: 590, rx: 52, ry: 22, rot: 0.06 }
+];
+
 function mergeEnvPalette(themeId) {
   const base = ENV_PALETTES[themeId] || ENV_PALETTES.act1_sakura;
   const ext = ACT_THEMES && ACT_THEMES[themeId] ? ACT_THEMES[themeId] : null;
   if (!ext) return base;
   return {
     ...base,
-    floorBase: ext.floorBase || ext.groundColor || base.floorBase,
-    mortar: ext.mortarColor || base.mortar,
-    pondShallow: ext.waterColor || base.pondShallow,
-    rail: ext.railingColor || base.rail,
+    floorBase: ext.floorBase || ext.groundColor || ext.groundBase || base.floorBase,
+    mortar: ext.mortarColor || ext.tileLine || base.mortar,
+    pondShallow: ext.waterColor || ext.waterBase || base.pondShallow,
+    rail: ext.railingColor || ext.railColor || base.rail,
     gold: ext.goldColor || base.gold
   };
 }
@@ -79,9 +87,12 @@ export class EnvironmentRenderer {
     this.tileCanvas = null;
     this.koiList = [];
     this.ripples = [];
+    this.dynamicRipples = [];
     this.clouds = [];
     this.bambooStalks = [];
     this.motes = [];
+    this.dappledSpots = [];
+    this._puddleAutoTimer = 0;
 
     this._initAmbientEntities();
     this.setTheme('act1_sakura');
@@ -142,16 +153,49 @@ export class EnvironmentRenderer {
       });
     }
 
-    // Subtle sunlit pollen / dust motes
+    // Komorebi dappled warm sunlight spots drifting softly in central courtyard
+    this.dappledSpots = [];
+    for (let i = 0; i < 20; i++) {
+      this.dappledSpots.push({
+        x: rand(140, ARENA.W - 140),
+        y: rand(120, ARENA.H - 120),
+        rx: rand(22, 54),
+        ry: rand(13, 30),
+        phase: rand(0, Math.PI * 2),
+        speed: rand(0.5, 1.2)
+      });
+    }
+
+    // Subtle sunlit pollen / jade firefly motes
     this.motes = [];
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 36; i++) {
       this.motes.push({
         x: rand(0, ARENA.W),
         y: rand(0, ARENA.H),
-        r: rand(1.4, 3.2),
+        r: rand(1.5, 3.6),
         phase: rand(0, Math.PI * 2),
-        speed: rand(0.6, 1.5)
+        speed: rand(0.6, 1.6),
+        sparkle: i % 5 === 0
       });
+    }
+  }
+
+  /**
+   * Optional interaction hook: spawn an expanding water ripple when footsteps or slashes
+   * sweep across shallow courtyard puddles or bamboo streams.
+   */
+  addWaterRipple(x, y, strength = 1) {
+    const s = clamp(strength, 0.35, 2.2);
+    this.dynamicRipples.push({
+      x,
+      y,
+      r: 4,
+      maxR: 28 + s * 22,
+      speed: 28 + s * 16,
+      alpha: 0.42 + s * 0.14
+    });
+    if (this.dynamicRipples.length > 24) {
+      this.dynamicRipples.shift();
     }
   }
 
@@ -186,7 +230,7 @@ export class EnvironmentRenderer {
     };
 
     if (this.themeId === 'act1_sakura') {
-      // Warm ivory sandstone courtyard slabs with mortar joints & subtle watercolor texture
+      // Warm ivory sandstone courtyard slabs with weathered hairline cracks & watercolor grain
       const tileW = 85;
       const tileH = 68;
       for (let row = 0; row * tileH < ARENA.H; row++) {
@@ -200,118 +244,287 @@ export class EnvironmentRenderer {
           g.strokeStyle = pal.mortar;
           g.lineWidth = 2.0;
           g.strokeRect(x + 1, y + 1, tileW - 2, tileH - 2);
-          // Delicate inner bevel highlight for sunlit stone
-          g.strokeStyle = 'rgba(255, 253, 248, 0.58)';
+
+          // Delicate sunlit bevel highlight
+          g.strokeStyle = 'rgba(255, 253, 248, 0.62)';
           g.lineWidth = 1.0;
           g.beginPath();
           g.moveTo(x + 3, y + tileH - 4);
           g.lineTo(x + 3, y + 3);
           g.lineTo(x + tileW - 4, y + 3);
           g.stroke();
-          // Tiny edge moss speckles near courtyard perimeter
-          const edgeDist = Math.min(x, y, ARENA.W - x, ARENA.H - y);
-          if (edgeDist < 120 && nextRand() < 0.42) {
-            g.fillStyle = 'rgba(132, 168, 128, 0.22)';
+
+          // Weathered micro-cracks on select flagstones for handcrafted richness
+          if (nextRand() < 0.24) {
+            const cx0 = x + 14 + nextRand() * (tileW - 28);
+            const cy0 = y + 12 + nextRand() * (tileH - 24);
+            g.strokeStyle = 'rgba(136, 122, 106, 0.20)';
+            g.lineWidth = 0.9;
             g.beginPath();
-            g.arc(x + 6 + nextRand() * 14, y + 6 + nextRand() * 10, 4 + nextRand() * 7, 0, Math.PI * 2);
+            g.moveTo(cx0, cy0);
+            g.lineTo(cx0 + (nextRand() - 0.5) * 26, cy0 + (nextRand() - 0.5) * 18);
+            g.lineTo(cx0 + (nextRand() - 0.5) * 34, cy0 + (nextRand() - 0.5) * 26);
+            g.stroke();
+          }
+
+          // Edge moss speckles creeping between joints
+          const edgeDist = Math.min(x, y, ARENA.W - x, ARENA.H - y);
+          if ((edgeDist < 145 && nextRand() < 0.45) || (nextRand() < 0.08)) {
+            g.fillStyle = 'rgba(128, 166, 122, 0.21)';
+            g.beginPath();
+            g.arc(x + 5 + nextRand() * 14, y + 5 + nextRand() * 10, 3.5 + nextRand() * 6.8, 0, Math.PI * 2);
             g.fill();
           }
         }
       }
 
-      // Cross stepping-stone walkway leading to central courtyard
+      // Cross ceremonial walkway & carved stepping stones (tobi-ishi)
       g.fillStyle = 'rgba(232, 224, 210, 0.62)';
-      g.fillRect(ARENA.W * 0.5 - 64, 0, 128, ARENA.H);
-      g.fillRect(0, ARENA.H * 0.5 - 56, ARENA.W, 112);
+      g.fillRect(ARENA.W * 0.5 - 66, 0, 132, ARENA.H);
+      g.fillRect(0, ARENA.H * 0.5 - 58, ARENA.W, 116);
+      g.strokeStyle = 'rgba(182, 168, 148, 0.34)';
+      g.lineWidth = 2.0;
+      g.strokeRect(ARENA.W * 0.5 - 66, -2, 132, ARENA.H + 4);
+      g.strokeRect(-2, ARENA.H * 0.5 - 58, ARENA.W + 4, 116);
 
-      // Subtle painted sakura medallion in the center (very soft so slashes POP)
+      // Garden stepping stones leading diagonally toward side shrines
+      const steppingStones = [
+        [200, 220, 28, 18], [248, 250, 22, 16], [1160, 228, 26, 17], [1110, 260, 21, 15],
+        [192, 622, 27, 17], [242, 648, 21, 15], [1152, 626, 26, 17], [1096, 650, 22, 16]
+      ];
+      for (const [sx, sy, rx, ry] of steppingStones) {
+        g.fillStyle = '#ddd4c5';
+        g.strokeStyle = '#bfb4a2';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.ellipse(sx, sy, rx, ry, nextRand() * 0.4 - 0.2, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+
+      // Central carved Sakura Stone Medallion Terrace with gold-inlay trim
       const cx = ARENA.W * 0.5;
       const cy = ARENA.H * 0.5;
       g.save();
       g.translate(cx, cy);
-      g.strokeStyle = 'rgba(196, 174, 152, 0.42)';
+      // Outer stepped plinth edge
+      g.fillStyle = 'rgba(222, 212, 196, 0.45)';
+      g.beginPath();
+      g.arc(0, 0, 198, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(182, 162, 138, 0.46)';
+      g.lineWidth = 3.6;
+      g.stroke();
+      // Subtle inlaid gold ring
+      g.strokeStyle = 'rgba(216, 178, 104, 0.36)';
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.arc(0, 0, 176, 0, Math.PI * 2);
+      g.stroke();
+      // Radial flagstone joints inside ring
+      g.strokeStyle = 'rgba(188, 172, 152, 0.30)';
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 16; i++) {
+        const a = (Math.PI * 2 * i) / 16;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * 124, Math.sin(a) * 124);
+        g.lineTo(Math.cos(a) * 196, Math.sin(a) * 196);
+        g.stroke();
+      }
+      // Inner carved sakura relief
+      g.strokeStyle = 'rgba(196, 174, 152, 0.46)';
       g.lineWidth = 3;
       g.beginPath();
-      g.arc(0, 0, 122, 0, Math.PI * 2);
+      g.arc(0, 0, 124, 0, Math.PI * 2);
       g.stroke();
-      g.strokeStyle = 'rgba(218, 148, 168, 0.22)';
-      g.lineWidth = 10;
+      g.strokeStyle = 'rgba(218, 148, 168, 0.28)';
+      g.lineWidth = 11;
       g.beginPath();
       g.arc(0, 0, 108, 0, Math.PI * 2);
       g.stroke();
-      g.fillStyle = 'rgba(232, 164, 184, 0.16)';
+      g.fillStyle = 'rgba(232, 164, 184, 0.20)';
       for (let i = 0; i < 5; i++) {
         const a = -Math.PI * 0.5 + (Math.PI * 2 * i) / 5;
         g.save();
         g.rotate(a);
         g.beginPath();
-        g.moveTo(0, -14);
-        g.bezierCurveTo(28, -32, 26, -78, 0, -82);
-        g.bezierCurveTo(-26, -78, -28, -32, 0, -14);
+        g.moveTo(0, -16);
+        g.bezierCurveTo(30, -34, 28, -80, 0, -86);
+        g.bezierCurveTo(-28, -80, -30, -34, 0, -16);
         g.closePath();
         g.fill();
+        g.strokeStyle = 'rgba(216, 178, 104, 0.28)';
+        g.lineWidth = 1.2;
+        g.stroke();
         g.restore();
       }
+      // Center gold crest medallion dot
+      g.fillStyle = 'rgba(216, 178, 104, 0.34)';
+      g.beginPath();
+      g.arc(0, 0, 12, 0, Math.PI * 2);
+      g.fill();
       g.restore();
+
+      // Side courtyard atmospheric props baked subtly into edge margins:
+      // Ema wooden prayer-plaque rack (west wall edge)
+      g.save();
+      g.translate(68, 250);
+      g.fillStyle = 'rgba(130, 98, 72, 0.38)';
+      g.fillRect(-10, -48, 6, 96);
+      g.fillRect(6, -48, 6, 96);
+      g.fillStyle = '#c89b6e';
+      g.strokeStyle = '#6f4e32';
+      g.lineWidth = 1.5;
+      g.fillRect(-12, -52, 26, 8);
+      g.strokeRect(-12, -52, 26, 8);
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = i % 2 === 0 ? '#f6e7c8' : '#edd5b4';
+        g.fillRect(-6, -38 + i * 16, 12, 11);
+        g.strokeStyle = '#c94c4c';
+        g.lineWidth = 0.9;
+        g.strokeRect(-6, -38 + i * 16, 12, 11);
+      }
+      g.restore();
+
+      // Wooden bokuto sword rack (east wall edge)
+      g.save();
+      g.translate(ARENA.W - 68, 250);
+      g.fillStyle = '#6f523a';
+      g.fillRect(-8, -42, 16, 84);
+      g.strokeStyle = '#3f2e1f';
+      g.lineWidth = 1.4;
+      g.strokeRect(-8, -42, 16, 84);
+      for (let i = 0; i < 3; i++) {
+        g.strokeStyle = '#d4bc8e';
+        g.lineWidth = 3.2;
+        g.beginPath();
+        g.moveTo(-2, -30 + i * 24);
+        g.lineTo(-2, -16 + i * 24);
+        g.stroke();
+      }
+      g.restore();
+
+      // Vermilion Torii pillar bases & soft morning shadows flanking north gate
+      for (const tx of [ARENA.W * 0.5 - 92, ARENA.W * 0.5 + 92]) {
+        g.fillStyle = 'rgba(72, 62, 58, 0.14)';
+        g.beginPath();
+        g.ellipse(tx + 24, 52, 26, 16, 0.25, 0, Math.PI * 2);
+        g.fill();
+
+        g.fillStyle = '#525256';
+        g.beginPath();
+        g.arc(tx, 30, 18, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#d0423e';
+        g.strokeStyle = '#7f2422';
+        g.lineWidth = 2.0;
+        g.beginPath();
+        g.arc(tx, 28, 13.5, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
     } else if (this.themeId === 'act2_bamboo') {
-      // Pale celadon zen flagstones + raked gravel border strip
+      // Celadon zen flagstones + raked white-jade gravel wave bands + inlaid moss stone steps
       const grad = g.createRadialGradient(ARENA.W * 0.5, ARENA.H * 0.5, 120, ARENA.W * 0.5, ARENA.H * 0.5, 760);
       grad.addColorStop(0, '#f0f6ee');
       grad.addColorStop(1, '#e1ece0');
       g.fillStyle = grad;
       g.fillRect(0, 0, ARENA.W, ARENA.H);
 
-      // Raked white-jade gravel framing strip
+      // Raked white-jade gravel framing strip with gentle sinusoidal zen comb waves
       g.fillStyle = '#edf3ec';
       g.fillRect(24, 24, ARENA.W - 48, ARENA.H - 48);
-      g.strokeStyle = 'rgba(162, 184, 166, 0.35)';
+      g.strokeStyle = 'rgba(156, 180, 160, 0.36)';
       g.lineWidth = 1.4;
-      for (let i = 0; i < 5; i++) {
-        const m = 30 + i * 8;
+      for (let i = 0; i < 6; i++) {
+        const m = 30 + i * 7;
         g.strokeRect(m, m, ARENA.W - m * 2, ARENA.H - m * 2);
       }
 
-      // Main celadon fitted terrace slabs
+      // Main celadon fitted terrace slabs with mossy joints & subtle cracks
       const tw = 96;
       const th = 76;
-      for (let y = 68; y < ARENA.H - 68; y += th) {
+      for (let y = 72; y < ARENA.H - 72; y += th) {
         const xOff = (Math.floor(y / th) % 2) * (tw * 0.5);
-        for (let x = 68 - xOff; x < ARENA.W - 68; x += tw) {
-          const sx = Math.max(68, x);
-          const sw = Math.min(ARENA.W - 68, x + tw) - sx;
+        for (let x = 72 - xOff; x < ARENA.W - 72; x += tw) {
+          const sx = Math.max(72, x);
+          const sw = Math.min(ARENA.W - 72, x + tw) - sx;
           if (sw < 12) continue;
-          const sh = Math.min(ARENA.H - 68, y + th) - y;
+          const sh = Math.min(ARENA.H - 72, y + th) - y;
           const n = nextRand();
           g.fillStyle = n < 0.35 ? '#e7f0e6' : (n < 0.72 ? '#eef4ec' : '#dfe9de');
           g.fillRect(sx + 2, y + 2, sw - 4, sh - 4);
           g.strokeStyle = '#c5d6c7';
           g.lineWidth = 2.0;
           g.strokeRect(sx + 1, y + 1, sw - 2, sh - 2);
-          // Soft mossy corner cushion
-          if (n < 0.25) {
-            g.fillStyle = 'rgba(116, 166, 126, 0.18)';
+          if (n < 0.30) {
+            g.fillStyle = 'rgba(104, 158, 114, 0.22)';
             g.beginPath();
-            g.arc(sx + 6, y + 6, 8 + nextRand() * 6, 0, Math.PI * 2);
+            g.arc(sx + 7, y + 7, 7 + nextRand() * 8, 0, Math.PI * 2);
             g.fill();
           }
         }
       }
 
-      // Central bamboo-circle stone emblem
+      // Concentric raked gravel zen circle around mid courtyard
+      const cx = ARENA.W * 0.5;
+      const cy = ARENA.H * 0.5;
       g.save();
-      g.translate(ARENA.W * 0.5, ARENA.H * 0.5);
-      g.strokeStyle = 'rgba(104, 152, 122, 0.28)';
+      g.translate(cx, cy);
+      for (let r = 136; r <= 184; r += 12) {
+        g.strokeStyle = r === 136 ? 'rgba(92, 144, 112, 0.34)' : 'rgba(148, 178, 156, 0.26)';
+        g.lineWidth = r === 136 ? 3.2 : 1.4;
+        g.beginPath();
+        g.arc(0, 0, r, 0, Math.PI * 2);
+        g.stroke();
+      }
+      // Central bamboo-joint emblem
+      g.strokeStyle = 'rgba(84, 142, 108, 0.34)';
       g.lineWidth = 4;
       g.beginPath();
-      g.arc(0, 0, 118, 0, Math.PI * 2);
+      g.arc(0, 0, 114, 0, Math.PI * 2);
       g.stroke();
       g.lineWidth = 1.6;
       g.beginPath();
-      g.arc(0, 0, 96, 0, Math.PI * 2);
+      g.arc(0, 0, 92, 0, Math.PI * 2);
       g.stroke();
+      // Subtle stylized bamboo leaf engravings
+      g.fillStyle = 'rgba(98, 152, 116, 0.16)';
+      for (let i = 0; i < 4; i++) {
+        g.save();
+        g.rotate(i * Math.PI * 0.5 + 0.35);
+        g.beginPath();
+        g.ellipse(54, 0, 32, 7.5, 0.15, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
       g.restore();
+
+      // Stone Tsukubai basin & bamboo shishi-odoshi accents at left & right alcoves
+      for (const side of [-1, 1]) {
+        const bx = side < 0 ? 88 : ARENA.W - 88;
+        const by = 160;
+        g.fillStyle = '#adb8ad';
+        g.strokeStyle = '#5e6d5f';
+        g.lineWidth = 2.0;
+        g.beginPath();
+        g.arc(bx, by, 22, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        g.fillStyle = '#a8d1cb';
+        g.beginPath();
+        g.arc(bx, by, 14, 0, Math.PI * 2);
+        g.fill();
+        // Bamboo spout pipe
+        g.strokeStyle = '#6f9b6e';
+        g.lineWidth = 5;
+        g.beginPath();
+        g.moveTo(bx + side * 26, by - 12);
+        g.lineTo(bx + side * 4, by - 2);
+        g.stroke();
+      }
     } else {
-      // Act 3: Luminous white jade ceremonial altar with champagne-gold sundial engravings
+      // Act 3: Octagonal star-track white jade ceremonial altar with champagne-gold sundial steps
       const grad = g.createRadialGradient(ARENA.W * 0.5, ARENA.H * 0.45, 90, ARENA.W * 0.5, ARENA.H * 0.5, 780);
       grad.addColorStop(0, '#ffffff');
       grad.addColorStop(0.55, '#f6f8fb');
@@ -319,25 +532,52 @@ export class EnvironmentRenderer {
       g.fillStyle = grad;
       g.fillRect(0, 0, ARENA.W, ARENA.H);
 
-      // Large honed white jade slab grid
+      // Large honed white jade slab grid with gold corner inlays
       const jSize = 113;
       for (let x = 0; x < ARENA.W; x += jSize) {
         for (let y = 0; y < ARENA.H; y += jSize) {
           const n = nextRand();
-          g.fillStyle = n < 0.5 ? 'rgba(255, 255, 255, 0.45)' : 'rgba(232, 240, 248, 0.45)';
+          g.fillStyle = n < 0.5 ? 'rgba(255, 255, 255, 0.48)' : 'rgba(232, 240, 248, 0.45)';
           g.fillRect(x + 2, y + 2, jSize - 4, jSize - 4);
           g.strokeStyle = pal.mortar;
           g.lineWidth = 1.8;
           g.strokeRect(x + 1, y + 1, jSize - 2, jSize - 2);
+          // Delicate gold foil corner stud at intersections
+          g.fillStyle = 'rgba(216, 178, 104, 0.34)';
+          g.fillRect(x - 2, y - 2, 4, 4);
         }
       }
 
-      // Delicate champagne-gold sundial astrolabe engraving
+      // Stepped white-jade border dais illusion
+      g.strokeStyle = 'rgba(216, 178, 104, 0.44)';
+      g.lineWidth = 2.6;
+      g.strokeRect(48, 48, ARENA.W - 96, ARENA.H - 96);
+      g.strokeStyle = 'rgba(182, 200, 222, 0.48)';
+      g.lineWidth = 2.0;
+      g.strokeRect(66, 66, ARENA.W - 132, ARENA.H - 132);
+
+      // Octagonal star-track gilded sundial dais
       const cx = ARENA.W * 0.5;
       const cy = ARENA.H * 0.5;
       g.save();
       g.translate(cx, cy);
-      g.strokeStyle = 'rgba(216, 178, 104, 0.46)';
+      // Outer octagonal carved jade bevel
+      g.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI * 0.125 + (Math.PI * 2 * i) / 8;
+        const px = Math.cos(a) * 320;
+        const py = Math.sin(a) * 320;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.fillStyle = 'rgba(244, 248, 253, 0.6)';
+      g.fill();
+      g.strokeStyle = 'rgba(216, 178, 104, 0.52)';
+      g.lineWidth = 4.0;
+      g.stroke();
+
+      g.strokeStyle = 'rgba(216, 178, 104, 0.48)';
       g.lineWidth = 3.2;
       g.beginPath(); g.arc(0, 0, 285, 0, Math.PI * 2); g.stroke();
       g.lineWidth = 2.0;
@@ -345,17 +585,16 @@ export class EnvironmentRenderer {
       g.beginPath(); g.arc(0, 0, 152, 0, Math.PI * 2); g.stroke();
       g.beginPath(); g.arc(0, 0, 72, 0, Math.PI * 2); g.stroke();
 
-      // 12-hour sundial radial lines & geometric diamond star
+      // 12-hour sundial radial lines
       for (let i = 0; i < 12; i++) {
         const a = (Math.PI * 2 * i) / 12;
-        g.strokeStyle = i % 3 === 0 ? 'rgba(216, 178, 104, 0.52)' : 'rgba(216, 178, 104, 0.28)';
-        g.lineWidth = i % 3 === 0 ? 2.4 : 1.4;
+        g.strokeStyle = i % 3 === 0 ? 'rgba(216, 178, 104, 0.58)' : 'rgba(216, 178, 104, 0.30)';
+        g.lineWidth = i % 3 === 0 ? 2.6 : 1.4;
         g.beginPath();
         g.moveTo(Math.cos(a) * 72, Math.sin(a) * 72);
         g.lineTo(Math.cos(a) * 285, Math.sin(a) * 285);
         g.stroke();
 
-        // Compass rim ticks
         g.beginPath();
         g.moveTo(Math.cos(a) * 258, Math.sin(a) * 258);
         g.lineTo(Math.cos(a) * 272, Math.sin(a) * 272);
@@ -363,8 +602,8 @@ export class EnvironmentRenderer {
       }
 
       // Inscribed 8-point celestial star polygon
-      g.strokeStyle = 'rgba(130, 168, 206, 0.34)';
-      g.lineWidth = 2.0;
+      g.strokeStyle = 'rgba(130, 168, 206, 0.36)';
+      g.lineWidth = 2.2;
       for (let offset = 0; offset < 2; offset++) {
         g.beginPath();
         for (let i = 0; i <= 4; i++) {
@@ -380,7 +619,7 @@ export class EnvironmentRenderer {
     }
 
     // Subtle light watercolor paper grain speckles across entire floor
-    for (let i = 0; i < 320; i++) {
+    for (let i = 0; i < 360; i++) {
       g.fillStyle = nextRand() < 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(120,128,132,0.045)';
       g.beginPath();
       g.arc(nextRand() * ARENA.W, nextRand() * ARENA.H, 1.2 + nextRand() * 3.8, 0, Math.PI * 2);
@@ -401,6 +640,23 @@ export class EnvironmentRenderer {
       rp.r += rp.speed * safeDt;
       if (rp.r >= rp.maxR) {
         rp.r = 4;
+      }
+    }
+
+    // Gentle periodic rain/petal ripples on sakura courtyard puddles
+    this._puddleAutoTimer += safeDt;
+    if (this._puddleAutoTimer >= 1.35 && this.themeId === 'act1_sakura') {
+      this._puddleAutoTimer = 0;
+      const p = SAKURA_PUDDLES[Math.floor(Math.random() * SAKURA_PUDDLES.length)];
+      this.addWaterRipple(p.x + rand(-p.rx * 0.45, p.rx * 0.45), p.y + rand(-p.ry * 0.45, p.ry * 0.45), 0.72);
+    }
+
+    // Update interactive water ripples
+    for (let i = this.dynamicRipples.length - 1; i >= 0; i--) {
+      const dr = this.dynamicRipples[i];
+      dr.r += dr.speed * safeDt;
+      if (dr.r >= dr.maxR) {
+        this.dynamicRipples.splice(i, 1);
       }
     }
 
@@ -428,20 +684,17 @@ export class EnvironmentRenderer {
     ctx.translate(x, y);
     ctx.rotate(heading);
 
-    // Subtle soft submerged shadow
     ctx.fillStyle = 'rgba(72, 118, 130, 0.18)';
     ctx.beginPath();
     ctx.ellipse(0, 7, s * 1.15, s * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pectoral fins
     ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.beginPath();
     ctx.ellipse(s * 0.15, -s * 0.48, s * 0.42, s * 0.18, -0.5, 0, Math.PI * 2);
     ctx.ellipse(s * 0.15, s * 0.48, s * 0.42, s * 0.18, 0.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Animated waving tail
     ctx.save();
     ctx.translate(-s * 0.75, 0);
     ctx.rotate(wiggle);
@@ -454,13 +707,11 @@ export class EnvironmentRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Streamlined koi body
     ctx.fillStyle = koi.body;
     ctx.beginPath();
     ctx.ellipse(0, 0, s * 0.96, s * 0.36, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Calico ink spots
     for (let i = 0; i < koi.spots.length; i++) {
       ctx.fillStyle = koi.spots[i];
       ctx.beginPath();
@@ -472,7 +723,54 @@ export class EnvironmentRenderer {
   }
 
   _drawSakuraPondsAndRailings(ctx, pal, timeSec) {
-    // Two sunlit shallow koi pond basins tucked gracefully along the northern edge
+    // 1. Mid-courtyard mirror-shallow rainwater puddles reflecting pale sky & blossoms
+    for (let i = 0; i < SAKURA_PUDDLES.length; i++) {
+      const pd = SAKURA_PUDDLES[i];
+      ctx.save();
+      ctx.translate(pd.x, pd.y);
+      ctx.rotate(pd.rot);
+      const wg = ctx.createLinearGradient(-pd.rx, -pd.ry, pd.rx, pd.ry);
+      wg.addColorStop(0, 'rgba(182, 218, 232, 0.34)');
+      wg.addColorStop(0.55, 'rgba(218, 238, 246, 0.28)');
+      wg.addColorStop(1, 'rgba(255, 224, 236, 0.26)');
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pd.rx, pd.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(176, 198, 208, 0.30)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Subtle diagonal sky specular highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.26)';
+      ctx.beginPath();
+      ctx.ellipse(-pd.rx * 0.22, -pd.ry * 0.24, pd.rx * 0.38, pd.ry * 0.24, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny floating sakura petals on puddle surface
+      ctx.fillStyle = 'rgba(249, 174, 202, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(pd.rx * 0.28 + Math.sin(timeSec * 0.8 + i) * 3, pd.ry * 0.12, 4.2, 2.4, 0.4 + i, 0, Math.PI * 2);
+      ctx.ellipse(-pd.rx * 0.36, pd.ry * 0.28, 3.6, 2.1, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Dynamic expanding white water ripples inside courtyard puddles
+    for (let i = 0; i < this.dynamicRipples.length; i++) {
+      const dr = this.dynamicRipples[i];
+      const a = (1 - dr.r / dr.maxR) * dr.alpha;
+      if (a <= 0.01) continue;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${a})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(dr.x, dr.y, dr.r, dr.r * 0.46, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Two sunlit shallow koi pond basins tucked along northern edge
     const drawPond = (x, y, w, h) => {
       ctx.save();
       drawEnvRoundedRect(ctx, x - 8, y - 8, w + 16, h + 16, 26);
@@ -490,7 +788,6 @@ export class EnvironmentRenderer {
       ctx.fill();
       ctx.clip();
 
-      // Pale submerged river pebbles
       ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
       for (let px = x + 28; px < x + w - 20; px += 52) {
         ctx.beginPath();
@@ -498,13 +795,11 @@ export class EnvironmentRenderer {
         ctx.fill();
       }
 
-      // Swimming koi inside clip
       for (let i = 0; i < this.koiList.length; i++) {
         const k = this.koiList[i];
         if (k.cx >= x && k.cx <= x + w) this._drawKoiFish(ctx, k, timeSec);
       }
 
-      // Expanding white water ripples
       for (let i = 0; i < this.ripples.length; i++) {
         const rp = this.ripples[i];
         if (rp.x < x || rp.x > x + w) continue;
@@ -516,7 +811,6 @@ export class EnvironmentRenderer {
         ctx.stroke();
       }
 
-      // Lily pads + blooming pink water lily
       const drawLily = (lx, ly, r, hasFlower) => {
         ctx.save();
         ctx.translate(lx, ly);
@@ -545,7 +839,6 @@ export class EnvironmentRenderer {
       drawLily(x + 92, y + 54, 12, false);
       drawLily(x + w - 72, y + 40, 15, true);
 
-      // Gentle diagonal sunlit water sheen
       ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
       ctx.beginPath();
       ctx.moveTo(x + 40, y);
@@ -561,41 +854,85 @@ export class EnvironmentRenderer {
     drawPond(128, 34, 420, 70);
     drawPond(812, 34, 420, 70);
 
-    // Vermilion wooden courtyard railings with brass giboshi caps & warm lanterns
+    // 3. Soft swaying sakura canopy Komorebi shadows across the sunlit courtyard
+    ctx.save();
+    const sway = Math.sin(timeSec * 0.75) * 18;
+    const canopyShadows = [
+      { x: 185 + sway, y: 245, r: 96 },
+      { x: 265 + sway * 0.8, y: 315, r: 68 },
+      { x: 1180 - sway, y: 235, r: 108 },
+      { x: 1095 - sway * 0.7, y: 300, r: 66 },
+      { x: 1150 + sway * 0.6, y: 660, r: 88 }
+    ];
+    ctx.fillStyle = 'rgba(136, 114, 118, 0.065)';
+    for (const cs of canopyShadows) {
+      ctx.beginPath();
+      ctx.arc(cs.x, cs.y, cs.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Vermilion railings with brass giboshi caps & warm CC0 glow lanterns
     this._drawPerimeterRailings(ctx, pal, true, timeSec);
   }
 
   _drawBambooTerraceFeatures(ctx, pal, timeSec) {
-    // Northern clear stone water trough (tsukubai stream)
-    const tx = 260;
-    const ty = 42;
-    const tw = ARENA.W - 520;
-    const th = 40;
-    ctx.save();
-    drawEnvRoundedRect(ctx, tx - 6, ty - 6, tw + 12, th + 12, 10);
-    ctx.fillStyle = '#b9c4b8';
-    ctx.fill();
-    ctx.strokeStyle = '#6f7e70';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    drawEnvRoundedRect(ctx, tx, ty, tw, th, 6);
-    ctx.fillStyle = pal.pondShallow;
-    ctx.fill();
-    ctx.clip();
-    // Moving crystal stream highlight lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
-    ctx.lineWidth = 2.0;
-    for (let i = 0; i < 6; i++) {
-      const lx = tx + ((timeSec * 48 + i * 165) % (tw + 80)) - 40;
-      ctx.beginPath();
-      ctx.moveTo(lx, ty + 11 + (i % 3) * 9);
-      ctx.lineTo(lx + 42, ty + 11 + (i % 3) * 9);
+    // 1. Northern clear stone water trough (tsukubai stream)
+    const drawStreamChannel = (x, y, w, h, vertical = false) => {
+      ctx.save();
+      drawEnvRoundedRect(ctx, x - 5, y - 5, w + 10, h + 10, 9);
+      ctx.fillStyle = '#b9c4b8';
+      ctx.fill();
+      ctx.strokeStyle = '#6f7e70';
+      ctx.lineWidth = 2;
       ctx.stroke();
-    }
-    ctx.restore();
 
-    // Gentle swaying translucent ink bamboo shadows across the pale celadon floor
+      drawEnvRoundedRect(ctx, x, y, w, h, 5);
+      ctx.fillStyle = pal.pondShallow;
+      ctx.fill();
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
+      ctx.lineWidth = 2.0;
+      if (vertical) {
+        for (let i = 0; i < 6; i++) {
+          const ly = y + ((timeSec * 42 + i * 115) % (h + 60)) - 30;
+          ctx.beginPath();
+          ctx.moveTo(x + 8 + (i % 2) * 8, ly);
+          ctx.lineTo(x + 8 + (i % 2) * 8, ly + 36);
+          ctx.stroke();
+        }
+      } else {
+        for (let i = 0; i < 6; i++) {
+          const lx = x + ((timeSec * 48 + i * 165) % (w + 80)) - 40;
+          ctx.beginPath();
+          ctx.moveTo(lx, y + 11 + (i % 3) * 9);
+          ctx.lineTo(lx + 42, y + 11 + (i % 3) * 9);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    };
+
+    drawStreamChannel(260, 42, ARENA.W - 520, 40, false);
+    // Flanking lateral bamboo aqueduct strips creating lush mid-arena framing
+    drawStreamChannel(42, 220, 26, ARENA.H - 440, true);
+    drawStreamChannel(ARENA.W - 68, 220, 26, ARENA.H - 440, true);
+
+    // 2. Dynamic ripples inside streams
+    for (let i = 0; i < this.dynamicRipples.length; i++) {
+      const dr = this.dynamicRipples[i];
+      const a = (1 - dr.r / dr.maxR) * dr.alpha;
+      if (a <= 0.01) continue;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${a})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(dr.x, dr.y, dr.r, dr.r * 0.45, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Swaying bamboo stalk shadows across the pale celadon courtyard
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, ARENA.W, ARENA.H);
@@ -612,7 +949,6 @@ export class EnvironmentRenderer {
       ctx.moveTo(bx + 260, -40);
       ctx.quadraticCurveTo(bx + 80 + topShift * 0.6, ARENA.H * 0.45, bx - 120 + topShift, ARENA.H + 40);
       ctx.stroke();
-      // Leaf shadow clusters dangling off stalks
       for (let k = 0; k < 5; k++) {
         const t = 0.16 + k * 0.18;
         const lx = lerp(bx + 260, bx - 120 + topShift, t);
@@ -632,26 +968,79 @@ export class EnvironmentRenderer {
         ctx.restore();
       }
     }
+
+    // 4. Warm golden dappled sunlight flecks (Komorebi) between swaying bamboo fronds
+    for (let i = 0; i < this.dappledSpots.length; i++) {
+      const ds = this.dappledSpots[i];
+      const pulse = 0.12 + Math.sin(timeSec * ds.speed + ds.phase) * 0.06;
+      ctx.fillStyle = `rgba(255, 250, 214, ${pulse})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        ds.x + Math.sin(timeSec * 0.7 + ds.phase) * 14,
+        ds.y + Math.cos(timeSec * 0.6 + ds.phase) * 8,
+        ds.rx,
+        ds.ry,
+        -0.32,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
     ctx.restore();
 
     this._drawPerimeterRailings(ctx, pal, false, timeSec);
   }
 
   _drawJadeAltarDetails(ctx, pal, timeSec) {
-    // Slowly rotating champagne-gold astrolabe halo arc in the center
+    const cx = ARENA.W * 0.5;
+    const cy = ARENA.H * 0.5;
+
+    // 1. Slowly rotating inlaid gold celestial magic_03 star wheel
     ctx.save();
-    ctx.translate(ARENA.W * 0.5, ARENA.H * 0.5);
+    ctx.translate(cx, cy);
+    drawVfxSprite(ctx, 'magic_03', 0, 0, 460, 460, timeSec * 0.06, '#c89b44', 0.20);
+    drawVfxSprite(ctx, 'magic_03', 0, 0, 452, 452, timeSec * 0.06, '#fff6d6', 0.18, 'lighter');
     ctx.rotate(timeSec * 0.08);
-    ctx.strokeStyle = 'rgba(216, 178, 104, 0.34)';
+    ctx.strokeStyle = 'rgba(216, 178, 104, 0.38)';
     ctx.lineWidth = 3.2;
     ctx.setLineDash([42, 26]);
     ctx.beginPath();
     ctx.arc(0, 0, 212, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // Counter-rotating inner celestial rune arc
+    ctx.rotate(-timeSec * 0.14);
+    ctx.strokeStyle = 'rgba(130, 168, 206, 0.32)';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([18, 16]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 118, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
 
-    // Ornate white-jade & champagne-gold lotus balustrades
+    // 2. Soft golden sunbeams rising from outer cloud sea across corners of altar
+    ctx.save();
+    const beamCorners = [
+      [160, 120],
+      [ARENA.W - 160, 120],
+      [160, ARENA.H - 120],
+      [ARENA.W - 160, ARENA.H - 120]
+    ];
+    for (let i = 0; i < beamCorners.length; i++) {
+      const [bx, by] = beamCorners[i];
+      const glow = 0.20 + Math.sin(timeSec * 0.8 + i * 1.4) * 0.07;
+      drawVfxSprite(ctx, 'light_01', bx, by, 210, 210, 0, '#ffe8b0', glow, 'screen');
+      // White jade pillar pedestal shadow
+      ctx.fillStyle = 'rgba(164, 186, 212, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(bx + 18, by + 18, 36, 18, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Ornate white-jade & champagne-gold lotus balustrades
     this._drawPerimeterRailings(ctx, pal, false, timeSec, true);
   }
 
@@ -681,7 +1070,6 @@ export class EnvironmentRenderer {
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      // Specular rail highlight
       ctx.strokeStyle = isJade ? '#ffffff' : 'rgba(255, 240, 224, 0.35)';
       ctx.lineWidth = 2.0;
       ctx.beginPath();
@@ -689,7 +1077,6 @@ export class EnvironmentRenderer {
       ctx.lineTo(x2, y2 - 1.5);
       ctx.stroke();
 
-      // Posts with brass/gold finials
       const len = Math.hypot(x2 - x1, y2 - y1);
       const count = Math.max(2, Math.round(len / 135));
       for (let i = 0; i <= count; i++) {
@@ -715,29 +1102,37 @@ export class EnvironmentRenderer {
     const gateW = 140;
     const midX = ARENA.W * 0.5;
     const midY = ARENA.H * 0.5;
-    // Top edge split around central north gate
     drawSegment(m, m, midX - gateW * 0.5, m);
     drawSegment(midX + gateW * 0.5, m, ARENA.W - m, m);
-    // Bottom edge continuous
     drawSegment(m, ARENA.H - m, ARENA.W - m, ARENA.H - m);
-    // Left / Right edges split around center gates
     drawSegment(m, m, m, midY - gateW * 0.45);
     drawSegment(m, midY + gateW * 0.45, m, ARENA.H - m);
     drawSegment(ARENA.W - m, m, ARENA.W - m, midY - gateW * 0.45);
     drawSegment(ARENA.W - m, midY + gateW * 0.45, ARENA.W - m, ARENA.H - m);
 
-    // Glowing warm paper lanterns flanking north gate for Act 1
+    // Glowing warm paper lanterns flanking north gate & four corners for Act 1
     if (withLanterns) {
-      for (const lx of [midX - gateW * 0.5 - 24, midX + gateW * 0.5 + 24]) {
-        const ly = m + 4;
-        const pulse = 0.24 + Math.sin(timeSec * 3.8 + lx) * 0.05;
-        const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 44);
+      const lanterns = [
+        [midX - gateW * 0.5 - 24, m + 4],
+        [midX + gateW * 0.5 + 24, m + 4],
+        [m + 6, m + 6],
+        [ARENA.W - m - 6, m + 6],
+        [m + 6, ARENA.H - m - 6],
+        [ARENA.W - m - 6, ARENA.H - m - 6]
+      ];
+      for (const [lx, ly] of lanterns) {
+        const pulse = 0.28 + Math.sin(timeSec * 3.8 + lx * 0.05) * 0.06;
+        const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 56);
         glow.addColorStop(0, `rgba(255, 212, 134, ${pulse})`);
         glow.addColorStop(1, 'rgba(255, 212, 134, 0)');
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(lx, ly, 44, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 56, 0, Math.PI * 2);
         ctx.fill();
+
+        // GitHub CC0 light_01 soft additive bloom halo
+        drawVfxSprite(ctx, 'light_01', lx, ly, 118, 118, 0, '#ffcb6e', pulse * 0.85, 'screen');
+        drawVfxSprite(ctx, 'light_01', lx, ly, 62, 62, 0, '#fff7dc', pulse * 0.72, 'lighter');
 
         ctx.fillStyle = '#fff3d6';
         ctx.strokeStyle = '#c43e3b';
@@ -764,12 +1159,18 @@ export class EnvironmentRenderer {
     ctx.fillStyle = bgGrad;
     ctx.fillRect(bx, by, bw, bh);
 
-    // Subtle camera parallax offset
     const px = (camX - ARENA.W * 0.5) * 0.14;
     const py = (camY - ARENA.H * 0.5) * 0.14;
 
     if (this.themeId === 'act3_jade') {
-      // Multi-layer billowing sky-blue & ivory cloud sea beyond the white jade altar
+      // Subtle auroral golden haze across sky sea
+      const aurora = ctx.createLinearGradient(0, -160, ARENA.W, ARENA.H + 160);
+      aurora.addColorStop(0, 'rgba(255, 240, 200, 0.22)');
+      aurora.addColorStop(0.5, 'rgba(202, 232, 250, 0.10)');
+      aurora.addColorStop(1, 'rgba(255, 232, 186, 0.20)');
+      ctx.fillStyle = aurora;
+      ctx.fillRect(bx, by, bw, bh);
+
       for (let layer = 0; layer < 3; layer++) {
         const pFactor = 0.08 + layer * 0.07;
         for (let i = 0; i < this.clouds.length; i++) {
@@ -788,7 +1189,6 @@ export class EnvironmentRenderer {
         }
       }
     } else if (this.themeId === 'act2_bamboo') {
-      // Distant misty emerald bamboo forest parallax stalks
       for (let i = 0; i < this.bambooStalks.length; i++) {
         const b = this.bambooStalks[i];
         const sx = b.x + px * (1 - b.depth);
@@ -806,7 +1206,6 @@ export class EnvironmentRenderer {
         ctx.restore();
       }
     } else {
-      // Soft distant weeping sakura blossom silhouettes around outer courtyard garden
       const clusters = [
         { x: -120, y: 120, r: 190 },
         { x: ARENA.W + 110, y: 160, r: 210 },
@@ -827,7 +1226,6 @@ export class EnvironmentRenderer {
 
   /**
    * Renders full daylight environment in world space (0..ARENA.W, 0..ARENA.H).
-   * Outer sky/cloud/garden backdrop fills cleanly beyond viewport edges.
    */
   renderBackground(ctx, camX = ARENA.W * 0.5, camY = ARENA.H * 0.5, viewportW = 1440, viewportH = 900, timeSec = 0) {
     const pal = mergeEnvPalette(this.themeId);
@@ -841,7 +1239,6 @@ export class EnvironmentRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Cached stone/jade courtyard floor surface
     ctx.save();
     drawEnvRoundedRect(ctx, 0, 0, ARENA.W, ARENA.H, 12);
     ctx.clip();
@@ -860,32 +1257,61 @@ export class EnvironmentRenderer {
       this._drawJadeAltarDetails(ctx, pal, timeSec);
     }
 
-    // Soft diagonal morning sunlight shafts across arena floor
+    // Breathing diagonal Tyndall sunlight shafts (God Rays) with soft gradient falloff
     ctx.save();
-    ctx.fillStyle = pal.sunRay;
     for (let i = 0; i < 4; i++) {
-      const rx = -140 + i * 380 + Math.sin(timeSec * 0.25 + i) * 18;
-      const rw = i % 2 === 0 ? 190 : 120;
+      const rx = -140 + i * 380 + Math.sin(timeSec * 0.28 + i * 1.1) * 24;
+      const rw = i % 2 === 0 ? 210 : 135;
+      const breath = 0.72 + Math.sin(timeSec * 0.55 + i) * 0.28;
+      const rayGrad = ctx.createLinearGradient(rx, 0, rx + 260, ARENA.H);
+      if (this.themeId === 'act2_bamboo') {
+        rayGrad.addColorStop(0, `rgba(232, 255, 224, ${0.28 * breath})`);
+        rayGrad.addColorStop(1, 'rgba(232, 255, 224, 0)');
+      } else if (this.themeId === 'act3_jade') {
+        rayGrad.addColorStop(0, `rgba(255, 244, 200, ${0.32 * breath})`);
+        rayGrad.addColorStop(0.7, `rgba(255, 246, 212, ${0.14 * breath})`);
+        rayGrad.addColorStop(1, 'rgba(255, 246, 212, 0)');
+      } else {
+        rayGrad.addColorStop(0, `rgba(255, 246, 218, ${0.28 * breath})`);
+        rayGrad.addColorStop(1, 'rgba(255, 246, 218, 0)');
+      }
+      ctx.fillStyle = rayGrad;
       ctx.beginPath();
       ctx.moveTo(rx, 0);
       ctx.lineTo(rx + rw, 0);
-      ctx.lineTo(rx + rw + 280, ARENA.H);
-      ctx.lineTo(rx + 280, ARENA.H);
+      ctx.lineTo(rx + rw + 290, ARENA.H);
+      ctx.lineTo(rx + 290, ARENA.H);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    // Subtle golden floating sunlight motes
+    // Floating sunlit dust motes / emerald fireflies with occasional CC0 star glint
     for (let i = 0; i < this.motes.length; i++) {
       const m = this.motes[i];
-      const a = 0.22 + Math.sin(timeSec * m.speed + m.phase) * 0.16;
-      ctx.fillStyle = this.themeId === 'act3_jade'
-        ? `rgba(255, 240, 188, ${a})`
-        : `rgba(255, 255, 245, ${a})`;
+      const mx = m.x + Math.sin(timeSec * 0.5 + m.phase) * 16;
+      const my = m.y + Math.cos(timeSec * 0.4 + m.phase) * 12;
+      const wave = Math.sin(timeSec * m.speed + m.phase);
+      const a = 0.22 + wave * 0.16;
+
+      if (this.themeId === 'act2_bamboo') {
+        ctx.fillStyle = `rgba(196, 246, 178, ${clamp(a * 1.15, 0.08, 0.55)})`;
+      } else if (this.themeId === 'act3_jade') {
+        ctx.fillStyle = `rgba(255, 236, 172, ${clamp(a * 1.15, 0.08, 0.55)})`;
+      } else {
+        ctx.fillStyle = `rgba(255, 255, 245, ${clamp(a, 0.06, 0.45)})`;
+      }
       ctx.beginPath();
-      ctx.arc(m.x + Math.sin(timeSec * 0.5 + m.phase) * 16, m.y + Math.cos(timeSec * 0.4 + m.phase) * 12, m.r, 0, Math.PI * 2);
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
       ctx.fill();
+
+      // Occasional sparkling sunlit mote glint (subtle so foreground combat pops)
+      if (m.sparkle && wave > 0.65) {
+        const sa = ((wave - 0.65) / 0.35) * 0.48;
+        drawVfxSprite(ctx, 'star_04', mx, my, 20, 20, timeSec + m.phase, '#fffdf0', sa, 'lighter');
+      } else if (this.themeId === 'act2_bamboo' && m.sparkle) {
+        drawVfxSprite(ctx, 'light_01', mx, my, 24, 24, 0, '#9ef0b2', 0.24, 'screen');
+      }
     }
 
     ctx.restore();
@@ -912,7 +1338,6 @@ export class EnvironmentRenderer {
     ctx.translate(px, py);
 
     if (this.themeId === 'act1_sakura') {
-      // Corner overhanging sakura blossom boughs (ultra-light alpha)
       const drawSakuraBough = (ox, oy, flipX, flipY) => {
         ctx.save();
         ctx.translate(ox, oy);
@@ -944,7 +1369,6 @@ export class EnvironmentRenderer {
       drawSakuraBough(ARENA.W, 0, -1, 1);
       drawSakuraBough(ARENA.W, ARENA.H, -1, -1);
     } else if (this.themeId === 'act2_bamboo') {
-      // Soft emerald bamboo leaf fronds in opposite corners
       const drawFrondCluster = (ox, oy, flipX, flipY) => {
         ctx.save();
         ctx.translate(ox, oy);
@@ -966,7 +1390,6 @@ export class EnvironmentRenderer {
       drawFrondCluster(ARENA.W, 0, -1, 1);
       drawFrondCluster(0, ARENA.H, 1, -1);
     } else {
-      // Drifting sunlit white-jade cloud wisps near corners
       const wisps = [
         { x: 40 + sway * 1.4, y: 24, rx: 145, ry: 48 },
         { x: ARENA.W - 55 - sway * 1.2, y: 36, rx: 155, ry: 52 },

@@ -74,17 +74,20 @@ export function spawnBoss(bossId, actScale = 1, opts = {}) {
   const meta = BOSS_CATALOG[safeId];
   const scale = Math.max(0.65, actScale || 1);
   const shuraDepth = Math.max(0, Number(opts?.shuraDepth) || 0);
+  const adaptivePressure = clamp(Number(opts?.adaptivePressure ?? 1.0) || 1.0, 0.75, 2.2);
   const activeEdicts = Array.isArray(opts?.activeEdicts) ? opts.activeEdicts.slice() : [];
-  const shuraTempo = shuraDepth >= 1 ? Math.min(1.42, 1 + shuraDepth * 0.11) : 1.0;
+  const shuraTempo = shuraDepth >= 1
+    ? Math.min(1.62, 1 + shuraDepth * 0.12 + Math.max(0, adaptivePressure - 1) * 0.25)
+    : Math.min(1.25, 1 + Math.max(0, adaptivePressure - 1) * 0.18);
 
-  const maxHp = Math.round(base.hp * scale);
-  const basePosture = Math.round(base.posture * (0.88 + 0.12 * scale));
+  const maxHp = Math.round(base.hp * scale * (1 + Math.max(0, adaptivePressure - 1) * 0.45));
+  const basePosture = Math.round(base.posture * (0.68 + 0.32 * scale) * (1 + Math.max(0, adaptivePressure - 1) * 0.28));
   const maxPosture = shuraDepth >= 1
-    ? Math.round(basePosture * (1 + Math.min(0.45, shuraDepth * 0.12)))
+    ? Math.round(basePosture * (1 + Math.min(0.60, shuraDepth * 0.14)))
     : basePosture;
   const speed = shuraDepth >= 1
-    ? Math.round(base.speed * (1 + Math.min(0.24, shuraDepth * 0.06)))
-    : base.speed;
+    ? Math.round(base.speed * Math.min(1.42, 1 + shuraDepth * 0.08 + Math.max(0, adaptivePressure - 1) * 0.22))
+    : Math.round(base.speed * (1 + Math.max(0, adaptivePressure - 1) * 0.12));
 
   return {
     id: `boss_${safeId}`,
@@ -106,10 +109,15 @@ export function spawnBoss(bossId, actScale = 1, opts = {}) {
     phase: 1,
     phaseTransitionTimer: 0,
     shuraDepth,
+    adaptivePressure,
     activeEdicts,
     shuraTempo,
     shuraAwakened: false,
     shuraBreakVulnTimer: 0,
+    shockedTimer: 0,
+    shockedBonus: 0,
+    armorShatteredTimer: 0,
+    floatingMirrors: [],
     _hadParryChain: false,
     _currentWindupDur: 0.78,
     speed,
@@ -161,7 +169,9 @@ function emitBossProjectile(state, opts) {
     damage: opts.damage || 18,
     fromPlayer: false,
     reflected: false,
-    homing: false,
+    homing: Boolean(opts.homing),
+    fromBossMirror: Boolean(opts.fromBossMirror),
+    turnRate: opts.turnRate || 3.2,
     blastRadius: 0,
     life: opts.life || 3.4,
     dead: false,
@@ -290,17 +300,28 @@ function enterPhaseThree(boss, state) {
 
   state.audio?.playBossPhase?.();
   addScreenShake(state, 16.0);
+  state.zoomPunch = Math.max(state.zoomPunch || 0, 0.10);
+  state.vfx?.spawnExecutionFinisher?.(boss.x, boss.y, 0, 'boss_phase', '#e8a934');
   state.vfx?.spawnShockwave?.(boss.x, boss.y, 350, '#dc4a4a', 8.2);
   state.vfx?.spawnShockwave?.(boss.x, boss.y, 260, '#c49133', 6.0);
   state.vfx?.applyWindImpulse?.(boss.x, boss.y, 0, 600, 480);
 
   const label = boss.bossId === 'fujiwara'
-    ? '修罗觉醒 · 井字樱牢'
-    : (boss.bossId === 'suiyu' ? '修罗觉醒 · 鬼伞万影' : '修罗觉醒 · 天镜余震');
-  state.vfx?.spawnFloatingText?.(boss.x, boss.y - 78, label, '#dc4a4a', 1.48);
+    ? '叁阶段 · 修罗极意 · 落樱瞬杀'
+    : (boss.bossId === 'suiyu' ? '叁阶段 · 修罗极意 · 双影万伞' : '叁阶段 · 修罗极意 · 天镜裁断');
+  state.vfx?.spawnFloatingText?.(boss.x, boss.y - 78, label, '#dc4a4a', 1.52);
 
   if (boss.bossId === 'suiyu') {
     spawnSuiyuClones(boss, state);
+  } else if (boss.bossId === 'kyogetsu') {
+    boss.floatingMirrors = [];
+    for (let i = 0; i < 6; i++) {
+      boss.floatingMirrors.push({
+        angle: (Math.PI * 2 * i) / 6,
+        orbitR: 118,
+        shotCd: 1.4 + i * 0.45
+      });
+    }
   }
 
   // Summon an interactive Shura Beacon in arena for risk-reward counterplay
@@ -312,22 +333,25 @@ function enterPhaseThree(boss, state) {
 
 function spawnSuiyuClones(boss, state) {
   state.bossClones = [];
+  const p3 = boss.phase >= 3;
   const depth = boss.shuraDepth || 0;
-  const count = depth >= 1 ? (4 + Math.min(2, depth - 1)) : 3;
+  const count = p3 ? 6 : (depth >= 1 ? (4 + Math.min(2, depth - 1)) : 3);
   const orbitR = depth >= 1 ? 170 : 155;
   for (let i = 0; i < count; i++) {
     const a = (Math.PI * 2 * i) / count;
+    const isTruePhantom = p3 && i < 2;
     state.bossClones.push({
       id: `suiyu_clone_${i}`,
       x: boss.x + Math.cos(a) * orbitR,
       y: boss.y + Math.sin(a) * (orbitR * 0.62),
       angle: a,
-      orbitR,
-      radius: 24,
+      orbitR: isTruePhantom ? 205 : orbitR,
+      radius: isTruePhantom ? 30 : 24,
       dead: false,
       isIllusion: true,
+      isTruePhantom,
       bobPhase: i * 2.1,
-      shotCd: 1.8 + i * 0.65
+      shotCd: isTruePhantom ? (1.25 + i * 0.45) : (1.8 + i * 0.65)
     });
   }
 }
@@ -342,6 +366,31 @@ function updateFujiwara(boss, player, state, dt) {
   const shura = boss.shuraDepth || 0;
   const tempo = shura >= 1 ? (boss.shuraTempo || 1.11) : 1.0;
 
+  // P3 orbiting floating mirror blades firing deflectable mirror shards back at player
+  if (p3 && Array.isArray(boss.floatingMirrors) && boss.floatingMirrors.length > 0) {
+    for (let i = 0; i < boss.floatingMirrors.length; i++) {
+      const m = boss.floatingMirrors[i];
+      m.angle += dt * 1.9;
+      m.shotCd -= dt;
+      if (m.shotCd <= 0) {
+        m.shotCd = 2.55;
+        const mx = boss.x + Math.cos(m.angle) * m.orbitR;
+        const my = boss.y + Math.sin(m.angle) * m.orbitR;
+        const aim = angleTo(mx, my, player.x, player.y);
+        emitBossProjectile(state, {
+          x: mx,
+          y: my,
+          angle: aim,
+          speed: 410,
+          kind: 'mirror_shard',
+          color: '#2c7a62',
+          damage: Math.round(boss.damage * 0.78),
+          fromBossMirror: true
+        });
+      }
+    }
+  }
+
   if (boss.state === 'idle') {
     boss.facing = dx >= 0 ? 1 : -1;
     boss.vx = lerp(boss.vx, Math.cos(toPlayer) * boss.speed * 0.72, dt * 4);
@@ -352,11 +401,11 @@ function updateFujiwara(boss, player, state, dt) {
       boss.patternIndex += 1;
       boss.subStep = 0;
       if (pat === 0) {
-        // Sakura lunge (Normal: 3-hit P1 / 2-beat P2; Shura: 3-beat S1-2 / 4-beat S3+)
-        const dur = Math.max(0.46, (p2 ? 0.68 : 0.78) / tempo);
+        // Sakura lunge (P3: 5-beat rapid falling-sakura flash! Shura: 3-4 beat; Normal: 1-2 beat)
+        const dur = Math.max(0.38, (p3 ? 0.56 : (p2 ? 0.68 : 0.78)) / tempo);
         boss.state = 'sakura_lunge_windup';
         boss.aimAngle = toPlayer;
-        boss.parryChainRemaining = shura >= 3 ? 3 : (shura >= 1 ? 2 : (p2 ? 1 : 0));
+        boss.parryChainRemaining = p3 ? 4 : (shura >= 3 ? 3 : (shura >= 1 ? 2 : (p2 ? 1 : 0)));
         boss._hadParryChain = false;
         boss._currentWindupDur = dur;
         boss.stateTimer = dur;
@@ -392,7 +441,14 @@ function updateFujiwara(boss, player, state, dt) {
             const oy2 = Math.sin(a1) * off * s;
             spawnJudgementLine(boss, cx + ox2 - Math.cos(a2) * 560, cy + oy2 - Math.sin(a2) * 560, cx + ox2 + Math.cos(a2) * 560, cy + oy2 + Math.sin(a2) * 560, 1.10, 32, boss.damage, '#dc4a4a');
           }
-          state.vfx?.spawnFloatingText?.(boss.x, boss.y - 68, '井字樱牢!', '#c93a5a', 1.32);
+          if (p3) {
+            // Add diagonal full-screen crimson sakura judgement cross!
+            const d1 = Math.PI * 0.25;
+            const d2 = -Math.PI * 0.25;
+            spawnJudgementLine(boss, cx - Math.cos(d1) * 760, cy - Math.sin(d1) * 760, cx + Math.cos(d1) * 760, cy + Math.sin(d1) * 760, 1.24, 34, boss.damage, '#dc2626', { echoDelay: 0.42 });
+            spawnJudgementLine(boss, cx - Math.cos(d2) * 760, cy - Math.sin(d2) * 760, cx + Math.cos(d2) * 760, cy + Math.sin(d2) * 760, 1.24, 34, boss.damage, '#dc2626', { echoDelay: 0.42 });
+          }
+          state.vfx?.spawnFloatingText?.(boss.x, boss.y - 68, p3 ? '落樱绝阵!' : '井字樱牢!', '#c93a5a', 1.36);
         } else {
           spawnJudgementLine(boss, cx - Math.cos(a1) * 520, cy - Math.sin(a1) * 520, cx + Math.cos(a1) * 520, cy + Math.sin(a1) * 520, 0.92, 34, boss.damage, '#e46278');
           spawnJudgementLine(boss, cx - Math.cos(a2) * 520, cy - Math.sin(a2) * 520, cx + Math.cos(a2) * 520, cy + Math.sin(a2) * 520, 1.08, 34, boss.damage, '#e46278');
@@ -402,7 +458,9 @@ function updateFujiwara(boss, player, state, dt) {
   } else if (boss.state === 'parry_chain_next') {
     boss.stateTimer -= dt;
     if (boss.stateTimer <= 0) {
-      const dur = Math.max(0.38, 0.54 / tempo);
+      // P3 final 2 beats trigger sharper red-ring timing
+      const isFinalTwo = p3 && boss.parryChainRemaining <= 1;
+      const dur = Math.max(0.32, (isFinalTwo ? 0.44 : 0.54) / tempo);
       boss.state = 'sakura_lunge_windup';
       boss.aimAngle = toPlayer;
       boss._currentWindupDur = dur;
@@ -470,9 +528,10 @@ function updateFujiwara(boss, player, state, dt) {
       boss.parryable = false;
       boss.parryWindowActive = false;
       boss.parryRingProgress = 0;
-      const totalLunges = shura >= 3 ? 4 : (shura >= 1 ? 3 : (p2 ? 2 : 3));
+      const totalLunges = p3 ? 5 : (shura >= 3 ? 4 : (shura >= 1 ? 3 : (p2 ? 2 : 3)));
       if (boss.subStep < totalLunges) {
-        const dur = Math.max(0.40, (p2 ? 0.54 : 0.62) / tempo);
+        const isFinalTwo = p3 && (totalLunges - boss.subStep) <= 2;
+        const dur = Math.max(0.32, (isFinalTwo ? 0.44 : (p2 ? 0.54 : 0.62)) / tempo);
         boss.state = 'sakura_lunge_windup';
         boss.aimAngle = toPlayer;
         boss._currentWindupDur = dur;
@@ -545,6 +604,31 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
   const shura = boss.shuraDepth || 0;
   const tempo = shura >= 1 ? (boss.shuraTempo || 1.11) : 1.0;
 
+  // P3 orbiting floating mirror blades firing deflectable mirror shards back at player
+  if (p3 && Array.isArray(boss.floatingMirrors) && boss.floatingMirrors.length > 0) {
+    for (let i = 0; i < boss.floatingMirrors.length; i++) {
+      const m = boss.floatingMirrors[i];
+      m.angle += dt * 1.9;
+      m.shotCd -= dt;
+      if (m.shotCd <= 0) {
+        m.shotCd = 2.55;
+        const mx = boss.x + Math.cos(m.angle) * m.orbitR;
+        const my = boss.y + Math.sin(m.angle) * m.orbitR;
+        const aim = angleTo(mx, my, player.x, player.y);
+        emitBossProjectile(state, {
+          x: mx,
+          y: my,
+          angle: aim,
+          speed: 410,
+          kind: 'mirror_shard',
+          color: '#2c7a62',
+          damage: Math.round(boss.damage * 0.78),
+          fromBossMirror: true
+        });
+      }
+    }
+  }
+
   // Orbit shadow parasols around arena in P2/P3 (in Shura they fire staggered deflectable feathers!)
   if (p2 && Array.isArray(state.bossClones) && state.bossClones.length > 0) {
     for (let i = 0; i < state.bossClones.length; i++) {
@@ -562,11 +646,19 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
             x: cl.x + Math.cos(aim) * 20,
             y: cl.y + Math.sin(aim) * 20,
             angle: aim,
-            speed: p3 ? 330 : 285,
-            kind: 'feather',
-            color: '#2c7a62',
-            damage: Math.round(boss.damage * 0.68)
+            speed: p3 ? (cl.isTruePhantom ? 360 : 330) : 285,
+            kind: cl.isTruePhantom ? 'wind_crescent' : 'feather',
+            radius: cl.isTruePhantom ? 20 : 12,
+            color: cl.isTruePhantom ? '#1f7a5c' : '#2c7a62',
+            damage: Math.round(boss.damage * (cl.isTruePhantom ? 0.80 : 0.68)),
+            homing: Boolean(cl.isTruePhantom)
           });
+          if (cl.isTruePhantom) {
+            state.vfx?.spawnSlash?.({
+              x: cl.x, y: cl.y, angle: aim, dir: 1, radius: 66, heavy: false,
+              fillStyle: 'rgba(63, 150, 113, 0.45)', edgeStroke: '#2f7a56', dur: 0.14
+            });
+          }
         }
       }
     }
@@ -617,12 +709,29 @@ function updateSuiyu(boss, player, state, dt, timeSec) {
             });
           }
           if (p3) {
+            // Secondary shrinking inner ring wave around player!
+            const innerR = 76;
+            for (let r = 0; r < 4; r++) {
+              const a = toPlayer + Math.PI * 0.25 + (Math.PI * 2 * r) / 4;
+              state.hazardRings.push({
+                x: clamp(player.x + Math.cos(a) * innerR, ARENA.MARGIN + 50, ARENA.W - ARENA.MARGIN - 50),
+                y: clamp(player.y + Math.sin(a) * innerR, ARENA.MARGIN + 50, ARENA.H - ARENA.MARGIN - 50),
+                radius: 64,
+                timer: 1.38,
+                maxTimer: 1.38,
+                damage: boss.damage,
+                kind: 'bamboo',
+                color: '#dc4a4a',
+                triggered: false,
+                ownerId: boss.id
+              });
+            }
             state.hazardRings.push({
               x: clamp(player.x, ARENA.MARGIN + 50, ARENA.W - ARENA.MARGIN - 50),
               y: clamp(player.y, ARENA.MARGIN + 50, ARENA.H - ARENA.MARGIN - 50),
               radius: 74,
-              timer: 1.24,
-              maxTimer: 1.24,
+              timer: 1.62,
+              maxTimer: 1.62,
               damage: boss.damage,
               kind: 'bamboo',
               color: '#c49133',
@@ -752,6 +861,31 @@ function updateKyogetsu(boss, player, state, dt) {
   const shura = boss.shuraDepth || 0;
   const tempo = shura >= 1 ? (boss.shuraTempo || 1.11) : 1.0;
 
+  // P3 orbiting floating mirror blades firing deflectable mirror shards back at player
+  if (p3 && Array.isArray(boss.floatingMirrors) && boss.floatingMirrors.length > 0) {
+    for (let i = 0; i < boss.floatingMirrors.length; i++) {
+      const m = boss.floatingMirrors[i];
+      m.angle += dt * 1.9;
+      m.shotCd -= dt;
+      if (m.shotCd <= 0) {
+        m.shotCd = 2.55;
+        const mx = boss.x + Math.cos(m.angle) * m.orbitR;
+        const my = boss.y + Math.sin(m.angle) * m.orbitR;
+        const aim = angleTo(mx, my, player.x, player.y);
+        emitBossProjectile(state, {
+          x: mx,
+          y: my,
+          angle: aim,
+          speed: 410,
+          kind: 'mirror_shard',
+          color: '#2c7a62',
+          damage: Math.round(boss.damage * 0.78),
+          fromBossMirror: true
+        });
+      }
+    }
+  }
+
   if (boss.state === 'idle') {
     boss.facing = dx >= 0 ? 1 : -1;
     boss.vx = lerp(boss.vx, Math.cos(toPlayer + 1.57) * boss.speed * 0.45, dt * 3.5);
@@ -770,35 +904,39 @@ function updateKyogetsu(boss, player, state, dt) {
         boss.state = 'crescent_storm';
         boss.stateTimer = p3 ? 1.35 : (p2 ? 1.15 : 0.75);
       } else if (pat === 2) {
-        // Signature 3-beat Sekiro parry flurry (4-beat in Shura!)
-        const dur = Math.max(0.45, 0.66 / tempo);
+        // Signature 3-beat Sekiro parry flurry (4-beat ultra-fast in P3/Shura!)
+        const dur = Math.max(0.36, (p3 ? 0.52 : 0.66) / tempo);
         boss.state = 'parry_flurry_windup';
         boss.aimAngle = toPlayer;
-        boss.parryChainRemaining = shura >= 1 ? 3 : 2;
+        boss.parryChainRemaining = p3 ? 3 : (shura >= 1 ? 3 : 2);
         boss._hadParryChain = false;
         boss._currentWindupDur = dur;
         boss.stateTimer = dur;
         boss.vx = 0;
         boss.vy = 0;
       } else {
-        // P2+: Daylight Spatial Judgement Lines (Shura adds delayed echo "余震裁断"!)
+        // P2+: Daylight Spatial Judgement Lines (P3 adds full-screen diagonal criss-cross grid!)
         boss.state = 'judgement_cast';
         boss.stateTimer = p3 ? 1.55 : 1.45;
         boss.vx = 0;
         boss.vy = 0;
-        const count = p3 ? 5 : 4;
-        const echoDelay = shura >= 1 ? (p3 ? 0.48 : 0.56) : 0;
+        const count = p3 ? 6 : 4;
+        const echoDelay = shura >= 1 ? (p3 ? 0.44 : 0.56) : 0;
         for (let k = 0; k < count; k++) {
           const isHoriz = k % 2 === 0;
           if (isHoriz) {
             const y = clamp(ARENA.MARGIN + 95 + (k === 0 ? player.y * 0.45 : player.y * 0.85) % (ARENA.H - ARENA.MARGIN * 2 - 140), ARENA.MARGIN + 80, ARENA.H - ARENA.MARGIN - 80);
-            spawnJudgementLine(boss, 0, y, ARENA.W, y, 1.05 + k * 0.08, 38, boss.damage, '#d8b268', { echoDelay });
+            spawnJudgementLine(boss, 0, y, ARENA.W, y, 1.02 + k * 0.07, 38, boss.damage, '#d8b268', { echoDelay });
           } else {
             const x = clamp(ARENA.MARGIN + 110 + (k === 1 ? player.x * 0.55 : player.x * 0.95) % (ARENA.W - ARENA.MARGIN * 2 - 160), ARENA.MARGIN + 90, ARENA.W - ARENA.MARGIN - 90);
-            spawnJudgementLine(boss, x, 0, x, ARENA.H, 1.05 + k * 0.08, 38, boss.damage, '#5c93c4', { echoDelay });
+            spawnJudgementLine(boss, x, 0, x, ARENA.H, 1.02 + k * 0.07, 38, boss.damage, '#5c93c4', { echoDelay });
           }
         }
-        state.vfx?.spawnFloatingText?.(boss.x, boss.y - 68, shura >= 1 ? '余震裁断!' : '空间裁断!', '#c4963e', 1.32);
+        if (p3) {
+          spawnJudgementLine(boss, 0, 0, ARENA.W, ARENA.H, 1.32, 36, boss.damage, '#dc4a4a', { echoDelay: 0.46 });
+          spawnJudgementLine(boss, ARENA.W, 0, 0, ARENA.H, 1.32, 36, boss.damage, '#dc4a4a', { echoDelay: 0.46 });
+        }
+        state.vfx?.spawnFloatingText?.(boss.x, boss.y - 68, p3 ? '天镜裁断网!' : (shura >= 1 ? '余震裁断!' : '空间裁断!'), '#c4963e', 1.36);
       }
     }
   } else if (boss.state === 'parry_chain_next') {
@@ -936,6 +1074,11 @@ export function updateBoss(boss, state, dt, timeSec = 0) {
     boss.splitOffset = Math.max(0, boss.splitOffset - (COMBAT_PHYSICS.SPLIT_OFFSET_HEAVY / COMBAT_PHYSICS.SPLIT_DECAY_DUR) * safeDt);
   }
   if (boss.vulnerableTimer > 0) boss.vulnerableTimer = Math.max(0, boss.vulnerableTimer - safeDt);
+  if ((boss.shockedTimer || 0) > 0) {
+    boss.shockedTimer = Math.max(0, boss.shockedTimer - safeDt);
+    if (boss.shockedTimer <= 0) boss.shockedBonus = 0;
+  }
+  if ((boss.armorShatteredTimer || 0) > 0) boss.armorShatteredTimer = Math.max(0, boss.armorShatteredTimer - safeDt);
   if ((boss.shuraBreakVulnTimer || 0) > 0) boss.shuraBreakVulnTimer = Math.max(0, boss.shuraBreakVulnTimer - safeDt);
   if (boss.slowTimer > 0) boss.slowTimer = Math.max(0, boss.slowTimer - safeDt);
   boss.sx = lerp(boss.sx || 1, 1, clamp(safeDt * 12, 0, 1));
@@ -950,8 +1093,8 @@ export function updateBoss(boss, state, dt, timeSec = 0) {
     return;
   }
 
-  // Trigger Phase 3 "修罗觉醒" at <=35% HP (ONLY when shuraDepth >= 1)
-  if ((boss.shuraDepth || 0) >= 1 && boss.phase === 2 && !boss.shuraAwakened && boss.hp > 0 && boss.hp <= boss.maxHp * 0.35 && (boss.phaseTransitionTimer || 0) <= 0) {
+  // Trigger Phase 3 "叁阶段 · 修罗极意" at <=32% HP (ONLY when shuraDepth >= 1)
+  if ((boss.shuraDepth || 0) >= 1 && boss.phase === 2 && !boss.shuraAwakened && boss.hp > 0 && boss.hp <= boss.maxHp * 0.32 && (boss.phaseTransitionTimer || 0) <= 0) {
     enterPhaseThree(boss, state);
     return;
   }

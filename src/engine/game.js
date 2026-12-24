@@ -11,6 +11,7 @@ import { loadSave, saveData } from '../core/storage.js';
 import { getWeaponById } from '../data/weapons.js';
 import { EnvironmentRenderer } from '../render/environment.js';
 import { VfxManager } from '../render/vfx.js';
+import { preloadVfxAssets } from '../render/vfxAssets.js';
 import {
   draw2DSwordsman,
   drawEnemy,
@@ -69,6 +70,7 @@ function createInitialState(save, audio, vfx, env, ui, runManager) {
     pendingSpawns: [],
     hazardRings: [],
     inkClones: [],
+    inkDomains: [],
     orbitSwords: [],
     taijiArrays: [],
     lotusSeals: [],
@@ -89,6 +91,7 @@ function createInitialState(save, audio, vfx, env, ui, runManager) {
     timeScale: 1.0,
     parryFlash: 0,
     hurtFlash: 0,
+    zoomPunch: 0,
     combo: 0,
     comboTimer: 0,
     comboRank: 'D',
@@ -137,6 +140,7 @@ export class HakujuGame {
     this.audio = new KatanaAudioEngine();
     this.env = new EnvironmentRenderer();
     this.vfx = new VfxManager();
+    preloadVfxAssets?.();
     this.runManager = new RunManager(this);
     this.ui = (this.uiRoot && typeof document !== 'undefined') ? new UIManager(this.uiRoot, this) : null;
 
@@ -191,6 +195,7 @@ export class HakujuGame {
     this._audioUnlocked = false;
     this._boundEvents = false;
     this._hudSyncAccum = 0;
+    this._waterRippleTimer = 0;
     this._orientationTimer = null;
 
     this._touchDetected = false;
@@ -389,8 +394,14 @@ export class HakujuGame {
     this.touchControls?.syncVisuals?.(this.state);
   }
 
+  _getEffectiveScale() {
+    const st = this.state;
+    const punch = clamp(Math.max(st?.zoomPunch || 0, this.vfx?.zoomPunch || 0), 0, 0.16);
+    return this.viewScale * (1 + punch);
+  }
+
   _screenToWorld(sx, sy) {
-    const scale = Math.max(0.1, this.viewScale);
+    const scale = Math.max(0.1, this._getEffectiveScale());
     const wx = (sx - this.viewportW * 0.5) / scale + this.camX + (this.state.shakeX || 0);
     const wy = (sy - this.viewportH * 0.5) / scale + this.camY + (this.state.shakeY || 0);
     return { x: wx, y: wy };
@@ -820,9 +831,11 @@ export class HakujuGame {
     this.state.bossClones = [];
     this.state.telegraphs = [];
     this.state.inkClones = [];
+    this.state.inkDomains = [];
     this.state.orbitSwords = [];
     this.state.taijiArrays = [];
     this.state.lotusMarks = [];
+    this.state.zoomPunch = 0;
     this.state.shuraDepth = 0;
     this.state.activeEdicts = [];
     this.state.shuraBeacons = [];
@@ -1148,6 +1161,11 @@ export class HakujuGame {
 
     if (st.parryFlash > 0) st.parryFlash = Math.max(0, st.parryFlash - realDt * 4.5);
     if (st.hurtFlash > 0) st.hurtFlash = Math.max(0, st.hurtFlash - realDt * 3.8);
+    if ((st.zoomPunch || 0) > 0.0005) {
+      st.zoomPunch *= Math.pow(0.002, realDt);
+    } else {
+      st.zoomPunch = 0;
+    }
   }
 
   _updateDemoSwordsman(realDt) {
@@ -1189,42 +1207,81 @@ export class HakujuGame {
     if (dp._demoTimer <= 0) {
       dp._demoStep = (dp._demoStep + 1) % 4;
       if (dp._demoStep === 1 || dp._demoStep === 2) {
+        const isHeavy = dp._demoStep === 2;
         const angle = dp._demoStep === 1 ? -0.45 : Math.PI - 0.35;
         const dir = dp._demoStep === 1 ? 1 : -1;
         dp.facing = Math.cos(angle) >= 0 ? 1 : -1;
         dp.aimAngle = angle;
         dp.activeSlashAngle = angle;
-        dp.activeSlashTimer = 0.22;
-        dp.lungeVx = Math.cos(angle) * 260;
-        dp.lungeVy = Math.sin(angle) * 260;
+        dp.activeSlashTimer = 0.24;
+        dp.lungeVx = Math.cos(angle) * (isHeavy ? 310 : 260);
+        dp.lungeVy = Math.sin(angle) * (isHeavy ? 310 : 260);
         this.vfx.spawnSlash({
           x: dp.x,
           y: dp.y,
           angle,
           dir,
-          radius: 118,
-          heavy: dp._demoStep === 2,
-          fillStyle: dp._demoStep === 2 ? w.palette.slashFillHeavy : w.palette.slashFillLight,
-          edgeStroke: dp._demoStep === 2 ? w.palette.slashEdgeHeavy : w.palette.slashEdgeLight
+          radius: isHeavy ? 132 : 118,
+          heavy: isHeavy,
+          fillStyle: isHeavy ? w.palette.slashFillHeavy : w.palette.slashFillLight,
+          edgeStroke: isHeavy ? w.palette.slashEdgeHeavy : w.palette.slashEdgeLight
         });
-        this.vfx.applyWindImpulse(dp.x, dp.y, angle, 240, 320);
+        const tipX = dp.x + Math.cos(angle) * (isHeavy ? 72 : 58);
+        const tipY = dp.y + Math.sin(angle) * (isHeavy ? 72 : 58);
+        this.vfx?.spawnCutLine?.(
+          tipX,
+          tipY,
+          angle + dir * 0.26,
+          isHeavy ? 185 : 132,
+          isHeavy ? w.palette.iaiColor : '#fffdf7',
+          isHeavy ? 5.2 : 3.4
+        );
+        this.vfx?.spawnHitSparks?.(
+          tipX,
+          tipY,
+          angle,
+          isHeavy ? 14 : 8,
+          isHeavy ? '#ffd670' : '#dceaf5',
+          isHeavy
+        );
+        this.vfx?.spawnShockwave?.(
+          dp.x + Math.cos(angle) * 28,
+          dp.y + Math.sin(angle) * 28,
+          isHeavy ? 136 : 92,
+          isHeavy ? w.palette.iaiColor : w.palette.slashEdgeLight,
+          isHeavy ? 2.8 : 1.9
+        );
+        this.vfx?.applyWindImpulse?.(dp.x, dp.y, angle, isHeavy ? 300 : 240, isHeavy ? 400 : 320);
+        this.env?.addWaterRipple?.(dp.x, dp.y, isHeavy ? 1.15 : 0.78);
         dp._demoTimer = 1.45;
       } else if (dp._demoStep === 3) {
         // Graceful demonstration Iai dash blowing cherry petals across courtyard
         const sx = dp.x;
         const sy = dp.y;
         const angle = sx > ARENA.W * 0.65 ? Math.PI + 0.12 : -0.14;
-        const ex = clamp(sx + Math.cos(angle) * 260, ARENA.MARGIN + 220, ARENA.W - ARENA.MARGIN - 120);
-        const ey = clamp(sy + Math.sin(angle) * 260, ARENA.MARGIN + 180, ARENA.H - ARENA.MARGIN - 140);
+        const ex = clamp(sx + Math.cos(angle) * 270, ARENA.MARGIN + 220, ARENA.W - ARENA.MARGIN - 120);
+        const ey = clamp(sy + Math.sin(angle) * 270, ARENA.MARGIN + 180, ARENA.H - ARENA.MARGIN - 140);
         dp.x = ex;
         dp.y = ey;
         dp.facing = Math.cos(angle) >= 0 ? 1 : -1;
         dp.aimAngle = angle;
-        dp.sheatheTimer = 0.55;
-        dp.guardGlintTimer = 0.45;
+        dp.sheatheTimer = 0.62;
+        dp.guardGlintTimer = 0.52;
         this.vfx.spawnIaiRibbon(sx, sy, ex, ey, w.palette.iaiColor);
-        for (let k = 0; k < 4; k++) {
-          this.vfx.spawnAfterimage(lerp(sx, ex, k / 4), lerp(sy, ey, k / 4), dp.facing, w.palette.iaiColor, 0);
+        const midX = (sx + ex) * 0.5;
+        const midY = (sy + ey) * 0.5;
+        const dashLen = Math.hypot(ex - sx, ey - sy);
+        this.vfx?.spawnCutLine?.(midX, midY, angle, dashLen * 1.18, '#ffffff', 4.8);
+        // Crisp crossed sheathe glint at endpoint
+        this.vfx?.spawnCutLine?.(ex + dp.facing * 6, ey - 10, 0.2, 68, '#fff7d6', 3.4);
+        this.vfx?.spawnCutLine?.(ex + dp.facing * 6, ey - 10, Math.PI * 0.5 + 0.2, 54, w.palette.iaiColor, 2.8);
+        this.vfx?.spawnShockwave?.(ex, ey, 118, w.palette.iaiColor, 2.4);
+        this.vfx?.spawnHitSparks?.(ex, ey - 8, angle + Math.PI, 12, '#ffe194', true);
+        this.vfx?.applyWindImpulse?.(ex, ey, angle, 320, 420);
+        this.env?.addWaterRipple?.(sx, sy, 0.9);
+        this.env?.addWaterRipple?.(ex, ey, 1.38);
+        for (let k = 0; k < 5; k++) {
+          this.vfx.spawnAfterimage(lerp(sx, ex, k / 5), lerp(sy, ey, k / 5), dp.facing, w.palette.iaiColor, 0);
         }
         dp._demoTimer = 2.6;
       } else {
@@ -1405,6 +1462,19 @@ export class HakujuGame {
 
     updatePlayer(player, playerInput, st, simDt, this.timeSec);
 
+    // Throttled shallow-water ripple interaction when dashing, slashing, or sprinting
+    this._waterRippleTimer = Math.max(0, (this._waterRippleTimer || 0) - dtClamped);
+    if (this._waterRippleTimer <= 0) {
+      const isDashing = (player.dashTimer || 0) > 0 || (player.iaiDashTimer || 0) > 0;
+      const isSlashing = (player.activeSlashTimer || 0) > 0;
+      const speedSq = (player.vx || 0) * (player.vx || 0) + (player.vy || 0) * (player.vy || 0);
+      const lungeSq = (player.lungeVx || 0) * (player.lungeVx || 0) + (player.lungeVy || 0) * (player.lungeVy || 0);
+      if (isDashing || isSlashing || speedSq > 120 * 120 || lungeSq > 140 * 140) {
+        this.env?.addWaterRipple?.(player.x, player.y, isDashing ? 1.4 : 0.8);
+        this._waterRippleTimer = 0.18;
+      }
+    }
+
     // Clear one-shot edge triggers AFTER player reads them
     this.input.attackPressed = false;
     this.input.iaiPressed = false;
@@ -1502,6 +1572,67 @@ export class HakujuGame {
    * Rendering (strict bright daylight Japanese watercolor aesthetic)
    * ----------------------------------------------------------------------- */
 
+  _renderInkDomainField(ctx, field, idx = 0, defaultRadius = 185, defaultMaxT = 4.5) {
+    if (!field) return;
+    const r = field.radius || defaultRadius;
+    const cur = field.timer ?? field.life ?? 1;
+    const maxT = Math.max(0.1, field.maxTimer ?? field.maxLife ?? defaultMaxT);
+    const lifeRatio = clamp(cur / maxT, 0, 1);
+    const fadeIn = clamp((maxT - cur) / 0.25, 0, 1);
+    const alpha = lifeRatio * (0.25 + fadeIn * 0.75);
+    const pulse = 1 + Math.sin(this.timeSec * 3.1 + idx) * 0.025;
+    ctx.save();
+    ctx.translate(field.x, field.y);
+    ctx.globalAlpha = clamp(0.68 * alpha, 0, 0.75);
+
+    // Diffused sumi-e wash core (high-readability bright daylight rice-paper aesthetic)
+    const inkGrad = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r * pulse);
+    inkGrad.addColorStop(0, 'rgba(241, 245, 249, 0.28)');
+    inkGrad.addColorStop(0.45, 'rgba(51, 65, 85, 0.16)');
+    inkGrad.addColorStop(0.84, 'rgba(30, 41, 59, 0.24)');
+    inkGrad.addColorStop(1, 'rgba(30, 41, 59, 0)');
+    ctx.fillStyle = inkGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer counter-rotating brush dashed ring + 6 orbiting ink droplets
+    ctx.save();
+    ctx.rotate(-this.timeSec * 0.42 + idx * 0.7);
+    ctx.strokeStyle = field.color || '#2c3e50';
+    ctx.lineWidth = 3.6;
+    ctx.setLineDash([22, 10, 8, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#334155';
+    for (let k = 0; k < 6; k++) {
+      const a = (Math.PI * 2 * k) / 6;
+      const dr = r * (0.78 + Math.sin(this.timeSec * 2 + k) * 0.06);
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * dr, Math.sin(a) * dr, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Counter-rotating inner yin-yang arc ring
+    ctx.save();
+    ctx.rotate(this.timeSec * 0.58);
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.62)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.28, r * 0.28, -Math.PI * 0.5, Math.PI * 0.5, false);
+    ctx.arc(0, r * 0.28, r * 0.28, -Math.PI * 0.5, Math.PI * 0.5, true);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
   _renderGroundOverlays(ctx) {
     const st = this.state;
 
@@ -1509,6 +1640,11 @@ export class HakujuGame {
     if (Array.isArray(st.taijiArrays)) {
       for (let i = 0; i < st.taijiArrays.length; i++) {
         const arr = st.taijiArrays[i];
+        if (!arr) continue;
+        if (arr.isInkDomain) {
+          this._renderInkDomainField(ctx, arr, i, 175, 4);
+          continue;
+        }
         const r = arr.radius || 175;
         const cur = arr.timer ?? arr.life ?? 1;
         const maxT = Math.max(0.1, arr.maxTimer ?? arr.maxLife ?? 4);
@@ -1538,6 +1674,52 @@ export class HakujuGame {
         ctx.arc(0, -r * 0.31, r * 0.31, -Math.PI * 0.5, Math.PI * 0.5, false);
         ctx.arc(0, r * 0.31, r * 0.31, -Math.PI * 0.5, Math.PI * 0.5, true);
         ctx.stroke();
+        if (arr.enhanced || arr.isDomain || r >= 200) {
+          const wash = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r);
+          wash.addColorStop(0, 'rgba(51, 65, 85, 0.08)');
+          wash.addColorStop(0.75, 'rgba(51, 65, 85, 0.16)');
+          wash.addColorStop(1, 'rgba(51, 65, 85, 0)');
+          ctx.fillStyle = wash;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.04, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 1b. Ink乾坤 domains (state.inkDomains) — lush diffused daylight sumi-e field
+    if (Array.isArray(st.inkDomains)) {
+      for (let i = 0; i < st.inkDomains.length; i++) {
+        this._renderInkDomainField(ctx, st.inkDomains[i], i, 185, 4.5);
+      }
+    }
+
+    // 1c. Subtle ground aura under enemies with active soulDrainTimer (non-occluding beneath sprites)
+    if (Array.isArray(st.enemies)) {
+      for (let i = 0; i < st.enemies.length; i++) {
+        const e = st.enemies[i];
+        if (!e || e.dead || !((e.soulDrainTimer || 0) > 0)) continue;
+        const r = Math.max(38, (e.radius || 24) * 2.2);
+        ctx.save();
+        ctx.translate(e.x, e.y + 4);
+        ctx.globalAlpha = 0.24 + Math.sin(this.timeSec * 7 + i) * 0.06;
+        const sg = ctx.createRadialGradient(0, 0, 6, 0, 0, r);
+        sg.addColorStop(0, 'rgba(138, 63, 128, 0.22)');
+        sg.addColorStop(0.8, 'rgba(100, 48, 104, 0.14)');
+        sg.addColorStop(1, 'rgba(100, 48, 104, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(138, 63, 128, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([7, 5]);
+        ctx.lineDashOffset = this.timeSec * 22;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       }
     }
@@ -1977,14 +2159,15 @@ export class HakujuGame {
     ctx.fillStyle = theme.bgBase || '#efe8db';
     ctx.fillRect(0, 0, this.viewportW, this.viewportH);
 
-    // Apply camera transform + directional shake
+    // Apply camera transform + directional shake + elastic zoom punch
+    const effScale = this._getEffectiveScale();
     ctx.save();
     ctx.translate(this.viewportW * 0.5, this.viewportH * 0.5);
-    ctx.scale(this.viewScale, this.viewScale);
+    ctx.scale(effScale, effScale);
     ctx.translate(-this.camX - (st.shakeX || 0), -this.camY - (st.shakeY || 0));
 
     // 1. Environment daylight courtyard
-    this.env.renderBackground(ctx, this.camX, this.camY, this.viewportW / this.viewScale, this.viewportH / this.viewScale, this.timeSec);
+    this.env.renderBackground(ctx, this.camX, this.camY, this.viewportW / effScale, this.viewportH / effScale, this.timeSec);
 
     // 2. Ground ink slash marks & grounded petals + shadows
     this.vfx.renderGroundLayer(ctx);
@@ -2061,7 +2244,10 @@ export class HakujuGame {
 
     ctx.restore();
 
-    // 8. Crisp screen-space feedback flashes (gold parry glint / soft vermilion hurt vignette)
+    // 8. Full-screen impact frame, speed lines, screen-cutting slash glare & feedback flashes
+    this.vfx?.renderScreenOverlay?.(ctx, this.viewportW, this.viewportH, this.camX, this.camY, effScale);
+
+    // Crisp screen-space feedback flashes (gold parry glint / soft vermilion hurt vignette)
     if (st.parryFlash > 0.01) {
       ctx.fillStyle = `rgba(255, 246, 200, ${clamp(st.parryFlash * 0.24, 0, 0.28)})`;
       ctx.fillRect(0, 0, this.viewportW, this.viewportH);

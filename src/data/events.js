@@ -4,7 +4,14 @@
  */
 
 import { clamp, pick, randInt, shuffle } from '../core/math.js';
-import { PERKS, RELICS, getRelicById, rollPerkChoices } from './perks.js';
+import {
+  PERKS,
+  PERK_BASE_MAX_LEVEL,
+  RELICS,
+  INFINITE_FORGE_UPS,
+  getRelicById,
+  rollPerkChoices
+} from './perks.js';
 
 function ensureRunContainers(run) {
   if (!run.perks || typeof run.perks !== 'object' || Array.isArray(run.perks)) {
@@ -18,6 +25,7 @@ function ensureRunContainers(run) {
     run.perks = mapped;
   }
   if (!Array.isArray(run.relics)) run.relics = [];
+  if (!run.forgeStacks || typeof run.forgeStacks !== 'object') run.forgeStacks = {};
   if (typeof run.silver !== 'number') run.silver = 0;
   if (typeof run.jadeEarned !== 'number') run.jadeEarned = 0;
   if (typeof run.damageMult !== 'number') run.damageMult = 1;
@@ -82,17 +90,39 @@ function grantSpecificRelicOrFallback(run, preferredId, fallbackRarity = 'rare')
 
 function grantPerkByFilter(run, filterFn, preferUpgrade = false) {
   ensureRunContainers(run);
-  const candidates = PERKS.filter((p) => {
-    const lv = run.perks[p.id] || 0;
-    if (lv >= p.maxLevel) return false;
-    if (preferUpgrade && lv <= 0) return false;
-    return !filterFn || filterFn(p, lv);
-  });
+  const maxAllowed = (p) => p.maxLevel || 99;
+  const baseMatch = (p, lv) => lv < maxAllowed(p) && (!filterFn || filterFn(p, lv));
+
+  let candidates = [];
+  if (preferUpgrade) {
+    // 优先精进未满 3 级的已有心法，全部满 3 级则允许直接破界升至 Lv.4+
+    const regularUps = PERKS.filter((p) => {
+      const lv = run.perks[p.id] || 0;
+      return lv > 0 && lv < PERK_BASE_MAX_LEVEL && baseMatch(p, lv);
+    });
+    const ascendUps = PERKS.filter((p) => {
+      const lv = run.perks[p.id] || 0;
+      return lv >= PERK_BASE_MAX_LEVEL && baseMatch(p, lv);
+    });
+    candidates = regularUps.length > 0 ? regularUps : ascendUps;
+  } else {
+    // 优先新学或未满 3 级，不足时开放已满 3 级心法破界
+    const regularPool = PERKS.filter((p) => {
+      const lv = run.perks[p.id] || 0;
+      return lv < PERK_BASE_MAX_LEVEL && baseMatch(p, lv);
+    });
+    const ascendPool = PERKS.filter((p) => {
+      const lv = run.perks[p.id] || 0;
+      return lv >= PERK_BASE_MAX_LEVEL && baseMatch(p, lv);
+    });
+    candidates = regularPool.length > 0 ? regularPool : ascendPool;
+  }
+
   if (candidates.length === 0) return null;
   const perk = pick(candidates);
   const nextLv = (run.perks[perk.id] || 0) + 1;
   run.perks[perk.id] = nextLv;
-  return { perk, nextLv };
+  return { perk, nextLv, isAscend: nextLv > PERK_BASE_MAX_LEVEL };
 }
 
 export const SHRINE_EVENTS = [
@@ -161,7 +191,7 @@ export const SHRINE_EVENTS = [
             run.damageMult += 0.1;
             return '血痕渗入旧槽，碑面无可再授之法，刃意却更锋锐。伤害 +10%。';
           }
-          return `旧纹如线贯入经脉。损失 18 生命，「${up.perk.name}」精进至 Lv.${up.nextLv}。`;
+          return `旧纹如线贯入经脉。损失 18 生命，「${up.perk.name}」精进至 Lv.${up.nextLv}${up.isAscend ? `（破界+${up.nextLv - PERK_BASE_MAX_LEVEL}）` : ''}。`;
         }
       },
       {
@@ -362,7 +392,7 @@ export const SHRINE_EVENTS = [
         apply: (run) => {
           const got = grantPerkByFilter(run, null, true) || grantPerkByFilter(run, null, false);
           addSilver(run, 35);
-          const pText = got ? `「${got.perk.name}」升至 Lv.${got.nextLv}` : '另得 15 玉魂';
+          const pText = got ? `「${got.perk.name}」升至 Lv.${got.nextLv}${got.isAscend ? `（破界+${got.nextLv - PERK_BASE_MAX_LEVEL}）` : ''}` : '另得 15 玉魂';
           if (!got) addJade(run, 15);
           return `两色收平，各退半步。${pText}，获得 35 纹银。`;
         }
@@ -486,7 +516,7 @@ export const TEAHOUSE_OPTIONS = [
     id: 'hone_blade',
     name: '砥石淬刃',
     label: '砥石淬刃',
-    description: '选定 1 项已有心法精进 1 级；若无可用心法则基础伤害永久 +12%。',
+    description: '选定 1 项已有心法精进 1 级（含 Lv.3 破界升阶）；若无可用心法则基础伤害永久 +12%。',
     iconGlyph: '砥',
     supportsPerkUpgrade: true,
     fallbackDmgBonus: 0.12
@@ -506,16 +536,24 @@ export const TEAHOUSE_OPTIONS = [
 
 export function generateShopInventory(runState) {
   const actIdx = (runState && typeof runState.actIndex === 'number') ? runState.actIndex : 0;
-  const priceScale = 1 + actIdx * 0.1;
+  const shuraDepth = Math.max(0, Number(runState?.shuraDepth) || 0);
+  const priceScale = 1 + actIdx * 0.1 + shuraDepth * 0.16;
+  const forgeStacks = (runState && runState.forgeStacks && typeof runState.forgeStacks === 'object')
+    ? runState.forgeStacks
+    : {};
 
-  const perkPicks = rollPerkChoices(runState, 3, actIdx >= 1);
+  const perkPicks = rollPerkChoices(runState, 3, actIdx >= 1 || shuraDepth >= 1);
   const perks = perkPicks.map((entry) => {
     const base = entry.perk.rarity === 'legendary' ? 155 : entry.perk.rarity === 'rare' ? 105 : 65;
+    const ascendPremium = entry.isAscend
+      ? (1.22 + Math.max(0, (entry.nextLevel || 4) - 4) * 0.08)
+      : 1.0;
     return {
       perk: entry.perk,
       nextLevel: entry.nextLevel,
       isUpgrade: entry.isUpgrade,
-      cost: Math.round(base * priceScale),
+      isAscend: Boolean(entry.isAscend),
+      cost: Math.round(base * priceScale * ascendPremium),
       sold: false
     };
   });
@@ -528,9 +566,30 @@ export function generateShopInventory(runState) {
     sold: false
   }));
 
+  // 遗物全部集齐时，由额外高阶神锻淬玉承接货架容量（常规 2 项，遗物已空则推出 4 项）
+  const forgeCount = relics.length === 0 ? INFINITE_FORGE_UPS.length : 2;
+  const forgeItems = shuffle(INFINITE_FORGE_UPS).slice(0, forgeCount).map((up) => {
+    const stack = Math.max(0, Number(forgeStacks[up.id]) || 0);
+    const cost = Math.round(up.baseCost * (1 + stack * 0.28 + shuraDepth * 0.22));
+    return {
+      forge: up,
+      id: up.id,
+      name: up.name,
+      iconGlyph: up.iconGlyph,
+      rarity: up.rarity,
+      summary: up.summary,
+      description: up.summary,
+      currentStack: stack,
+      nextStack: stack + 1,
+      cost,
+      sold: false
+    };
+  });
+
   return {
     perks,
     relics,
+    forgeItems,
     healItem: {
       name: '白露玉露膏',
       description: '即刻回复 45% 最大生命，并增补 15 点白玉护盾。',
@@ -543,7 +602,7 @@ export function generateShopInventory(runState) {
       id: 'fate_slip',
       name: '逆命签',
       description: '战后悟道心法重铸次数 +1。',
-      cost: 45,
+      cost: Math.round(45 * (1 + shuraDepth * 0.12)),
       rerollGain: 1,
       sold: false
     }
